@@ -467,7 +467,7 @@ test("interrupted container creation retains exact ownership for reconciliation 
   await f.manager.release(f.context);
   await f.manager.cleanup(
     await f.manager.inventory(f.context.workspace, [f.context.plan]),
-    "PROCEED",
+    "PROCEED_CLEAN_UP",
   );
   assert.ok(
     (await readManifest(f.context)).resources.every(

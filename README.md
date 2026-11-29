@@ -35,6 +35,10 @@ installed files, account mappings, conflict recovery, and verification.
 [Brainstorm](.agents/skills/brainstorm/SKILL.md) keeps exploration read-only until
 the explicit `CREATE_PLAN` command hands the discussion to Create Plan.
 
+[Teacher](.agents/skills/teacher/SKILL.md) starts only with `$teacher`. It teaches
+the active chat task in small steps while the user writes product code; it creates
+focused tests and runs the relevant tests automatically.
+
 [AGENTS.md](AGENTS.md) owns execution, required evidence, and completion for
 native Execute plan, `/goal`, and ordinary implementation requests. The
 [Create Plan skill](.agents/skills/create-plan/SKILL.md) creates and refines plans;
@@ -71,6 +75,8 @@ $setup-local-codex
 $worktree-cleanup
 
 $manual-qa-checklist
+
+$teacher
 ```
 
 Use native Execute plan, `/goal`, or a normal request to implement a saved plan.
@@ -130,6 +136,7 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Setup Local Codex](.agents/skills/setup-local-codex/SKILL.md)     | Bootstrap instructions and install project-local Codex setup |
 | [Worktree Cleanup](.agents/skills/worktree-cleanup/SKILL.md)       | Inventory and clean selected plans after exact confirmation  |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
+| [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task while the user writes product code     |
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local
 setup requires a setup request; selected cleanup requires its complete inventory
@@ -192,7 +199,8 @@ retention. Deliberate `all-plans: true` and the exclusion form include active
 plans unless excluded. Exclusions preserve those plans, their worktrees, and
 owned records and every execution/resource. With no selector, it only inventories
 and shows examples. The complete preview includes recorded Docker resources and
-dedicated devices; after the same exact confirmation, resources are deleted
+dedicated devices; only exact `PROCEED_CLEAN_UP` authorizes deletion, while
+`CANCEL` leaves everything unchanged. After the same exact confirmation, resources are deleted
 before worktrees, and plans/evidence last. Source checkouts, branches, runtimes,
 and shared/base images survive. Failure or unexpected sharing keeps the plan
 and artifact for recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).

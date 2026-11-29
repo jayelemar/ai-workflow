@@ -168,19 +168,19 @@ links. State explicitly: Contained links will be removed; external targets remai
 After the complete inventory, ask exactly:
 
 ```text
-Type PROCEED to clean up only the selected plans listed above, or CANCEL to stop.
+Type PROCEED_CLEAN_UP to clean up only the selected plans listed above, or CANCEL to stop.
 ```
 
-Accept only exact uppercase `PROCEED` or `CANCEL`. `CANCEL` stops unchanged;
+Accept only exact uppercase `PROCEED_CLEAN_UP` or `CANCEL`. `CANCEL` stops unchanged;
 anything else makes no changes and repeats that exact prompt with both options.
-The invocation itself and every response other than exact `PROCEED` grant no
+The invocation itself and every response other than exact `PROCEED_CLEAN_UP` grant no
 deletion authority.
 
-On `PROCEED`, repeat discovery, selector validation, ownership checks, and full
+On `PROCEED_CLEAN_UP`, repeat discovery, selector validation, ownership checks, and full
 inspection, including the complete symlink inventory, with the same selector
 before mutation. If discovered/selected/excluded plans, source contents, targets, status,
 registrations, branches, record inventory, or symlink paths or destinations
-changed, display the updated inventory and require a new `PROCEED` or `CANCEL`.
+changed, display the updated inventory and require a new `PROCEED_CLEAN_UP` or `CANCEL`.
 Resource manifests, provider identities, attachments/use, and newly allocated
 resources are part of that comparison. Never regenerate the saved helper preview
 and silently treat it as confirmed.
@@ -197,7 +197,7 @@ remaining task-root and record removal alike.
 
 1. Before removing any worktree or control context, pass the original resource
    preview and exact response to the original helper's `cleanup-confirmed` command
-   as stdin JSON `{ "preview": <original-preview>, "confirmation": "PROCEED" }`.
+   as stdin JSON `{ "preview": <original-preview>, "confirmation": "PROCEED_CLEAN_UP" }`.
    Use structured process arguments and stdin, never shell interpolation or
    executable JSON. Do not invoke interactive `cleanup` here: the complete
    inventory already received its single confirmation. The helper rechecks that

@@ -329,7 +329,7 @@ test("confirmed cleanup forwards the exact prior preview and literal confirmatio
     resources: [],
   };
   const output = [];
-  for (const confirmation of ["CANCEL", "PROCEED"]) {
+  for (const confirmation of ["CANCEL", "PROCEED_CLEAN_UP"]) {
     let called = 0;
     await runCLI(["cleanup-confirmed"], {
       input: Readable.from([JSON.stringify({ preview, confirmation })]),
@@ -356,7 +356,11 @@ test("confirmed cleanup rejects extra fields, malformed JSON and oversized input
   };
   for (const data of [
     "{",
-    JSON.stringify({ preview: {}, confirmation: "PROCEED", apply: true }),
+    JSON.stringify({
+      preview: {},
+      confirmation: "PROCEED_CLEAN_UP",
+      apply: true,
+    }),
     "x".repeat(8 * 1024 * 1024 + 1),
   ]) {
     await assert.rejects(
@@ -442,7 +446,7 @@ test("plan-scoped CLI inventory and confirmed cleanup accept a real tracked plan
   let result;
   await runCLI(["cleanup-confirmed"], {
     input: Readable.from([
-      JSON.stringify({ preview, confirmation: "PROCEED" }),
+      JSON.stringify({ preview, confirmation: "PROCEED_CLEAN_UP" }),
     ]),
     output: (value) => {
       result = JSON.parse(value);

@@ -323,11 +323,11 @@ test("workflow cleanup requires explicit scope, confirms, and preserves branches
     /Reject missing\s+plans/,
     /Reject ambiguous\/shared ownership/,
     /all source plans and references, including\s+unselected plans/,
-    /Type PROCEED to clean up only the selected plans listed above, or CANCEL to stop\./,
-    /Accept only exact uppercase `PROCEED` or `CANCEL`/,
+    /Type PROCEED_CLEAN_UP to clean up only the selected plans listed above, or CANCEL to stop\./,
+    /Accept only exact uppercase `PROCEED_CLEAN_UP` or `CANCEL`/,
     /`CANCEL` stops unchanged/,
     /anything else makes no changes and repeats that exact prompt/,
-    /require a new `PROCEED` or `CANCEL`/,
+    /require a new `PROCEED_CLEAN_UP` or `CANCEL`/,
     /missing task root does not block source-record cleanup/,
     /Retain every Git branch/,
     /Preserve unselected plans, task roots and records, unrelated records/,
@@ -367,7 +367,7 @@ test("workflow cleanup treats contained symlinks as leaves and rejects linked bo
     /group dependency links under `node_modules` and show at most five example\s+paths per group/,
     /Contained links will be removed; external targets remain untouched\./,
     /repeat discovery[\s\S]+full\s+inspection, including the complete symlink inventory/,
-    /symlink paths or destinations[\s\S]+changed,[\s\S]+require a new `PROCEED` or `CANCEL`/,
+    /symlink paths or destinations[\s\S]+changed,[\s\S]+require a new `PROCEED_CLEAN_UP` or `CANCEL`/,
     /All removal methods, including recursive removal, must never follow\s+directory symlinks/,
     /unlink symlink entries themselves without trailing slashes or\s+target resolution/,
   ])
@@ -405,6 +405,7 @@ test("canonical skills declare matching metadata and enable normal matching", as
     "setup-local-codex",
     "manual-qa-checklist",
     "brainstorm",
+    "teacher",
   ]) {
     const skill = await read(`.agents/skills/${name}/SKILL.md`);
     const metadata = await read(`.agents/skills/${name}/agents/openai.yaml`);
@@ -412,4 +413,21 @@ test("canonical skills declare matching metadata and enable normal matching", as
     assert.ok(metadata.includes(`$${name}`));
     assert.doesNotMatch(metadata, /allow_implicit_invocation:\s*false/);
   }
+});
+
+test("teacher skill keeps product code with the learner and tests with the agent", async () => {
+  const [skill, metadata] = await Promise.all([
+    read(".agents/skills/teacher/SKILL.md"),
+    read(".agents/skills/teacher/agents/openai.yaml"),
+  ]);
+
+  assert.match(skill, /^---\nname: teacher\ndescription: .+\n---/);
+  assert.match(skill, /explicitly invokes \$teacher/);
+  assert.match(skill, /exact\s+uppercase `START`/);
+  assert.match(skill, /exact uppercase `DONE`/);
+  assert.match(skill, /`MISSING:` and `CHANGE:`/);
+  assert.match(skill, /The user owns all product-code and plan edits/);
+  assert.match(skill, /may only edit\s+focused test files and fixtures/);
+  assert.match(skill, /Automatically run the smallest relevant test command/);
+  assert.match(metadata, /\$teacher/);
 });

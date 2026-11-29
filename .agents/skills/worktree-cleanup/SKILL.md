@@ -15,6 +15,6 @@ reject invocation from copied workflow context beneath `.worktrees/`. Discovery
 links do not authorize following symlinks in cleanup targets or their ancestors.
 
 With no selector, show only the read-only inventory and selection examples.
-Selected cleanup requires the complete inventory, exact `PROCEED`, and all
+Selected cleanup requires the complete inventory, exact `PROCEED_CLEAN_UP`, and all
 rechecks in the procedure. Skill selection or invocation alone authorizes no
 deletion, implementation, or delivery.

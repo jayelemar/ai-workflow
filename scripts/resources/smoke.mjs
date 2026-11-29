@@ -372,7 +372,7 @@ async function dockerPortSmoke(fixture) {
     selectedPlan,
     excludedPlan,
   ]);
-  await manager.cleanup(preview, "PROCEED");
+  await manager.cleanup(preview, "PROCEED_CLEAN_UP");
   for (const stack of stacks)
     for (const entry of stack.manifest.resources)
       assert.equal(
@@ -700,7 +700,7 @@ async function dockerSmoke(fixture, fixtureId) {
   await trackedNetwork(root);
   await manager.release(root);
   await assert.rejects(
-    manager.cleanup(firstPreview, "PROCEED"),
+    manager.cleanup(firstPreview, "PROCEED_CLEAN_UP"),
     /inventory changed/,
   );
   await allPresent(await readManifest(root));
@@ -742,7 +742,7 @@ async function dockerSmoke(fixture, fixtureId) {
   };
   const failingManager = new ResourceManager({ docker: failingDocker });
   await assert.rejects(
-    failingManager.cleanup(sharedPreview, "PROCEED"),
+    failingManager.cleanup(sharedPreview, "PROCEED_CLEAN_UP"),
     (error) => {
       assert.ok(error.removed.length > 0);
       return /Deliberate single fixture removal failure/.test(error.message);
@@ -760,12 +760,12 @@ async function dockerSmoke(fixture, fixtureId) {
       (entry) => entry.state === "removed",
     ),
   );
-  const retry = await manager.cleanup(await selected(), "PROCEED");
+  const retry = await manager.cleanup(await selected(), "PROCEED_CLEAN_UP");
   assert.equal(retry.preserved.length, 1);
   assert.equal(retry.preserved[0].entry.id, imageEntry.id);
   assert.ok(await docker.inspect("image", imageEntry.locator.id, provider));
   await docker.command(["image", "rm", sharedTag], provider.endpoint);
-  await manager.cleanup(await selected(), "PROCEED");
+  await manager.cleanup(await selected(), "PROCEED_CLEAN_UP");
   const completed = await readManifest(root);
   assert.ok(completed.resources.every((entry) => entry.state === "removed"));
   for (const resource of (await selected()).resources)
@@ -789,7 +789,7 @@ async function dockerSmoke(fixture, fixtureId) {
   // Only now remove the explicitly excluded and fixture-only survivors we created.
   await manager.cleanup(
     await manager.inventory(workspace, [excludedPlan]),
-    "PROCEED",
+    "PROCEED_CLEAN_UP",
   );
   for (const record of fixtureOnly.filter(
     (record) => record.kind === "container",
@@ -933,7 +933,7 @@ async function iosSmoke(fixture, configuration) {
     "present",
   );
   assert.deepEqual(await manager.inventory(workspace, [selectedPlan]), preview);
-  await manager.cleanup(preview, "PROCEED");
+  await manager.cleanup(preview, "PROCEED_CLEAN_UP");
   assert.equal(
     (await ios.verify(manifest.resources[0], { workspace })).state,
     "absent",
