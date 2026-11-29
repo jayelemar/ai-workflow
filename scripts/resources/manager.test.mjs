@@ -291,7 +291,7 @@ test("locked file phase accepts only confirmed cleanup transitions and refuses a
   await allocate(f);
   await f.manager.release(f.context);
   const preview = await f.manager.inventory(f.workspace, [f.plan]);
-  const result = await f.manager.cleanup(preview, "PROCEED");
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   await withResourceLock(f.workspace, async () => {
     const current = await f.manager.verifyFileCleanupUnlocked(preview, result);
     assert.ok(
@@ -322,7 +322,7 @@ test("file cleanup refuses cancellation, incomplete results and resources appear
   await allocate(f);
   await f.manager.release(f.context);
   const preview = await f.manager.inventory(f.workspace, [f.plan]);
-  const result = await f.manager.cleanup(preview, "PROCEED");
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   for (const invalid of [
     { ...result, cancelled: true },
     { ...result, removed: [] },
@@ -371,7 +371,7 @@ test("file phase holds the existing lock through record removal and later init c
   await f.manager.release(worktreeContext);
   await f.manager.release(f.context);
   const preview = await f.manager.inventory(f.workspace, [f.plan]);
-  const result = await f.manager.cleanup(preview, "PROCEED");
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   await withResourceLock(f.workspace, async () => {
     await f.manager.verifyFileCleanupUnlocked(preview, result);
     await assert.rejects(
@@ -443,7 +443,10 @@ test("interrupted image reconciliation never adopts outside tags as task ownersh
   await f.manager.release(f.context);
   const preview = await f.manager.inventory(f.workspace, [f.plan]);
   assert.ok(preview.resources.every((entry) => entry.state === "preserved"));
-  assert.equal((await f.manager.cleanup(preview, "PROCEED")).removed.length, 0);
+  assert.equal(
+    (await f.manager.cleanup(preview, "PROCEED_CLEAN_UP")).removed.length,
+    0,
+  );
   assert.ok(f.docker.objects.has(`image:${object.id}`));
   assert.ok(f.docker.objects.has(`image:${unknown.id}`));
 });
@@ -696,7 +699,7 @@ test("Docker reservations persist before capture, record exact owned IDs and ano
   );
   await f.manager.release(f.context);
   const preview = await f.manager.inventory(f.workspace, [f.plan]);
-  await f.manager.cleanup(preview, "PROCEED");
+  await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   assert.equal(f.docker.objects.size, 0);
 });
 
@@ -745,7 +748,7 @@ test("interrupted mounted-volume capture keeps the parent pending for reconcilia
   await f.manager.release(f.context);
   await f.manager.cleanup(
     await f.manager.inventory(f.workspace, [f.plan]),
-    "PROCEED",
+    "PROCEED_CLEAN_UP",
   );
   assert.equal(f.docker.objects.size, 0);
 });
@@ -850,7 +853,7 @@ test("stopped containers with uninitialized networks recover for reconciliation 
       await f.manager.release(f.context);
       await f.manager.cleanup(
         await f.manager.inventory(f.workspace, [f.plan]),
-        "PROCEED",
+        "PROCEED_CLEAN_UP",
       );
     } else {
       await disposeDockerAllocations(f.context, [entry.id, network.entry.id], {
@@ -1059,7 +1062,7 @@ test("legacy simulator records keep names through reuse, release, verified resum
   );
   await f.manager.release(f.context);
   const preview = await f.manager.inventory(f.workspace, [f.plan]);
-  await f.manager.cleanup(preview, "PROCEED");
+  await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   assert.equal(f.ios.devices.size, 0);
 });
 
@@ -1119,15 +1122,16 @@ test("active execution blocks cleanup preview; release enables exact confirmatio
     undefined,
     "proceed",
     "Proceed",
-    " PROCEED",
-    "PROCEED\n",
+    "PROCEED",
+    " PROCEED_CLEAN_UP",
+    "PROCEED_CLEAN_UP\n",
     "cancel",
   ]) {
     await assert.rejects(f.manager.cleanup(preview, confirmation));
   }
   assert.equal(await readFile(artifact(f.context), "utf8"), bytes);
   assert.ok(f.docker.objects.has(`container:${object.id}`));
-  const result = await f.manager.cleanup(preview, "PROCEED");
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   assert.equal(result.cancelled, false);
   assert.equal(f.docker.objects.size, 0);
   assert.equal((await readManifest(f.context)).resources[0].state, "removed");
@@ -1145,7 +1149,7 @@ test("new allocation invalidates a preview before any selected deletion", async 
   });
   await allocate(f, "network");
   await f.manager.release(f.context);
-  await assert.rejects(f.manager.cleanup(preview, "PROCEED"));
+  await assert.rejects(f.manager.cleanup(preview, "PROCEED_CLEAN_UP"));
   assert.equal(f.docker.objects.size, 2);
   assert.ok(
     (await readManifest(f.context)).resources.every(
@@ -1166,15 +1170,15 @@ test("manifest and live provider changes each invalidate previously confirmed pr
   await updateManifest(f.context, (manifest) => {
     manifest.resources[0].createdAt = "2000-01-01T00:00:00Z";
   });
-  await assert.rejects(f.manager.cleanup(preview, "PROCEED"));
+  await assert.rejects(f.manager.cleanup(preview, "PROCEED_CLEAN_UP"));
   const fresh = await f.manager.inventory(f.workspace, [f.plan]);
   f.ios.devices.get(simulator.udid).booted = true;
-  await assert.rejects(f.manager.cleanup(fresh, "PROCEED"));
+  await assert.rejects(f.manager.cleanup(fresh, "PROCEED_CLEAN_UP"));
   assert.equal(f.docker.objects.size, 1);
   assert.equal(f.ios.devices.size, 1);
   await f.manager.cleanup(
     await f.manager.inventory(f.workspace, [f.plan]),
-    "PROCEED",
+    "PROCEED_CLEAN_UP",
   );
   assert.equal(f.docker.objects.size + f.ios.devices.size, 0);
 });
@@ -1197,7 +1201,7 @@ test("selected task deletion preserves excluded task records, resources, primary
     preview.manifests.map((manifest) => manifest.plan),
     [f.plan],
   );
-  await f.manager.cleanup(preview, "PROCEED");
+  await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   assert.equal(await readFile(artifact(excluded), "utf8"), bytes);
   assert.ok(f.docker.objects.has(`container:${object.id}`));
   assert.equal(f.docker.objects.size, 1);
@@ -1270,7 +1274,7 @@ test("partial native deletion preserves durable progress and retries exact alrea
   await assert.rejects(
     f.manager.cleanup(
       await f.manager.inventory(f.workspace, [f.plan]),
-      "PROCEED",
+      "PROCEED_CLEAN_UP",
     ),
     (error) => {
       assert.deepEqual(error.removed, [container.entry.id]);
@@ -1289,7 +1293,7 @@ test("partial native deletion preserves durable progress and retries exact alrea
   f.docker.objects.delete(`volume:${volume.object.name}`);
   await f.manager.cleanup(
     await f.manager.inventory(f.workspace, [f.plan]),
-    "PROCEED",
+    "PROCEED_CLEAN_UP",
   );
   assert.ok(
     (await readManifest(f.context)).resources.every(
@@ -1363,14 +1367,14 @@ test("wrong ownership, changed daemon and provider failures never become absence
   const bytes = await readFile(artifact(f.context), "utf8");
   const ownTask = object.labels["ai.task"];
   object.labels["ai.task"] = randomUUID();
-  await assert.rejects(f.manager.cleanup(preview, "PROCEED"));
+  await assert.rejects(f.manager.cleanup(preview, "PROCEED_CLEAN_UP"));
   object.labels["ai.task"] = ownTask;
   const daemonId = f.docker.provider.daemonId;
   f.docker.provider.daemonId = "replacement-daemon";
-  await assert.rejects(f.manager.cleanup(preview, "PROCEED"));
+  await assert.rejects(f.manager.cleanup(preview, "PROCEED_CLEAN_UP"));
   f.docker.provider.daemonId = daemonId;
   f.docker.unavailable = true;
-  await assert.rejects(f.manager.cleanup(preview, "PROCEED"));
+  await assert.rejects(f.manager.cleanup(preview, "PROCEED_CLEAN_UP"));
   assert.equal(await readFile(artifact(f.context), "utf8"), bytes);
   assert.ok(f.docker.objects.has(`container:${object.id}`));
 });
@@ -1395,7 +1399,7 @@ test("external attachments block deletion while shared task images are explicitl
     preview.resources.find((resource) => resource.entry.kind === "image").state,
     "preserved",
   );
-  const result = await f.manager.cleanup(preview, "PROCEED");
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
   assert.deepEqual(
     result.preserved.map((resource) => resource.entry.id),
     [image.entry.id],

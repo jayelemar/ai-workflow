@@ -30,6 +30,7 @@ const SKILL_NAMES = [
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",
+  "teacher",
 ];
 const SKILL_PATHS = SKILL_NAMES.map((name) => `.agents/skills/${name}`);
 const LEGACY_SKILL_NAMES = [

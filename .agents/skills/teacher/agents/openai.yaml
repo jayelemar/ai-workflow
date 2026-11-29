@@ -1,0 +1,4 @@
+interface:
+  display_name: "Teacher"
+  short_description: "Teach the active task while you write product code"
+  default_prompt: "Use $teacher to guide me through the active task. I will write product code; create focused tests and run them automatically."

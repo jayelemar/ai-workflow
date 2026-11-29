@@ -70,6 +70,7 @@ const skillNames = [
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",
+  "teacher",
 ];
 const legacySkillNames = [
   "ai-build",

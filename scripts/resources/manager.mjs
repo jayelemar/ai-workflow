@@ -520,8 +520,8 @@ export class ResourceManager {
   async cleanup(preview, confirmation) {
     if (confirmation === "CANCEL")
       return { cancelled: true, removed: [], preserved: [] };
-    if (confirmation !== "PROCEED")
-      throw new Error("Exact PROCEED or CANCEL is required");
+    if (confirmation !== "PROCEED_CLEAN_UP")
+      throw new Error("Exact PROCEED_CLEAN_UP or CANCEL is required");
     return withResourceLock(preview.workspace, async () => {
       const current = await this.inventoryUnlocked(
         preview.workspace,
@@ -529,7 +529,7 @@ export class ResourceManager {
       );
       if (JSON.stringify(current) !== JSON.stringify(preview))
         throw new Error(
-          "Resource inventory changed; show a fresh preview and require PROCEED again",
+          "Resource inventory changed; show a fresh preview and require PROCEED_CLEAN_UP again",
         );
       const removed = [];
       const preserved = current.resources.filter(

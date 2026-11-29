@@ -23,7 +23,8 @@ Read `.ai/AGENTS.md` plus relevant routed instructions.
   only selected task resources, plans, worktrees, and owned records after
   inspection and exact operator confirmation; resources are removed before worktrees, and
   plans/evidence last. Preserve unselected plans/resources, source checkouts,
-  and all branches. [Task Resources](../instructions/shared/task-resources.md)
+  and all branches. Only exact `PROCEED_CLEAN_UP` authorizes cleanup; `CANCEL`
+  changes nothing. [Task Resources](../instructions/shared/task-resources.md)
   owns creation context and recovery requirements.
 
 Return docs from the original workspace:
@@ -35,6 +36,11 @@ worktree: .worktrees/<task-name>
 
 [Brainstorm](../.agents/skills/brainstorm/SKILL.md) supports `$brainstorm` and
 brainstorming requests, remaining read-only until `CREATE_PLAN`.
+
+[Teacher](../.agents/skills/teacher/SKILL.md) runs only when explicitly invoked
+as `$teacher`. It infers the active chat task, waits for `START`, teaches one
+product-code step at a time, creates focused tests, and runs relevant tests
+automatically; the learner writes product code and replies `DONE` for review.
 
 Plan creation is owned by
 [Create Plan](../.agents/skills/create-plan/SKILL.md), invoked by plan creation or revision

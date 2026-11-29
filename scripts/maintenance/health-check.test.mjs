@@ -73,6 +73,8 @@ const createFixture = async () => {
     ".agents/skills/setup-local-codex/SKILL.md",
     ".agents/skills/worktree-cleanup/SKILL.md",
     ".agents/skills/worktree-cleanup/references/cleanup-procedure.md",
+    ".agents/skills/teacher/SKILL.md",
+    ".agents/skills/teacher/agents/openai.yaml",
     "prompts/skill-discovery.md",
     "prompts/manage-instructions.md",
     "instructions/shared/testing.md",

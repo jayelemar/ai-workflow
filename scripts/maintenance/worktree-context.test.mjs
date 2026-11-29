@@ -47,6 +47,7 @@ const managedSkills = [
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",
+  "teacher",
 ];
 
 const run = (cwd, ...args) =>

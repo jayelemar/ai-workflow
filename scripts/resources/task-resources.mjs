@@ -10,7 +10,7 @@ import { trackedCompose, resolveComposeFiles } from "./compose.mjs";
 import { startDockerContainer, startDockerNetwork } from "./fixtures.mjs";
 
 const confirmationPrompt =
-  "Type PROCEED to clean up only the selected plans listed above, or CANCEL to stop.";
+  "Type PROCEED_CLEAN_UP to clean up only the selected plans listed above, or CANCEL to stop.";
 const usage = `Task-owned local resources (new recorded resources only)
   init --workspace <original-workspace> --plan .ai/plans/<name>.md --root <execution-root> [--project-name <label>] [--resume <execution-UUID>]
   release | reconcile                          # use TASK_RESOURCES_CONTEXT
@@ -228,7 +228,7 @@ export async function runCLI(
       let answer;
       do {
         answer = await reader.question(`${confirmationPrompt}\n`);
-      } while (answer !== "PROCEED" && answer !== "CANCEL");
+      } while (answer !== "PROCEED_CLEAN_UP" && answer !== "CANCEL");
       output(JSON.stringify(await manager.cleanup(preview, answer)));
     } finally {
       reader.close();
