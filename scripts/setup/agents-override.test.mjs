@@ -731,7 +731,7 @@ test("setup creates a private GitHub account template and preserves local mappin
     const template = await readFile(target, "utf8");
     assert.match(template, /<owner\/repository>/);
     assert.match(template, /<github-login>/);
-    assert.match(template, /GH_CONFIG_DIR/);
+    assert.match(template, /<connector-or-profile>/);
     assert.match(template, /unconfigured/i);
     assert.equal((await stat(target)).mode & 0o777, 0o600);
     assert.equal(

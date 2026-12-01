@@ -73,10 +73,11 @@ Before a commit or push in a repository with documented hooks:
   instructions. Verify those files are ignored and untracked before adding
   personal details. Public instructions and examples must use placeholders,
   without real account names, email addresses, or machine-specific paths.
-- For local workflows with multiple accounts, use the GitHub CLI with the
-  repository's configured profile for pull request actions. Scope separate
-  profiles with `GH_CONFIG_DIR` when projects run concurrently; do not switch a
-  shared active account underneath another project.
+- For local workflows with multiple accounts, keep Git push credentials and
+  pull-request integration identities scoped to the destination repository.
+  Use the configured Git remote for pushes and the configured GitHub
+  integration for pull-request actions. Do not switch a shared account or
+  profile underneath another project.
 - Before publishing, verify the effective authenticated account and its access
   to the intended repository. A repository argument, remote owner, or Git author
   identity does not select the authenticated account. Git pushes use separately

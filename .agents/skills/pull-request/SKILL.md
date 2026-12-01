@@ -161,10 +161,13 @@ After approval:
    changed materially, stop and obtain approval of a revised full preview.
    If a pull request now exists, report its URL and stop without a duplicate.
 2. Push the current sub-branch normally to the approved remote and branch when
-   needed. Never push the parent branch as part of this workflow.
+   needed, using `git push` with the remote and branch specified explicitly.
+   Never push the parent branch as part of this workflow.
 3. Create the pull request with the approved repository, base, head (qualified
-   by owner for a fork), title, and description. Pass the repository and branches
-   explicitly rather than relying on working-directory or CLI defaults.
+   by owner for a fork), title, and description through the configured GitHub
+   integration. Pass the repository and branches explicitly rather than relying
+   on working-directory or tool defaults. Do not assume or require GitHub CLI;
+   use it only when it is the configured or explicitly requested integration.
 4. Re-read the created pull request to confirm its repository, branch direction,
    title, description, and URL.
 
