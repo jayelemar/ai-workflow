@@ -43,7 +43,7 @@ state, and installs these project-local outputs:
 | `.agents/skills/pull-request`               | Relative link to `../../.ai/.agents/skills/pull-request`                                                                         |
 | `.agents/skills/show-summary`               | Relative link to `../../.ai/.agents/skills/show-summary`                                                                         |
 | `.agents/skills/manual-qa-checklist`        | Relative link to `../../.ai/.agents/skills/manual-qa-checklist`                                                                  |
-| `.agents/skills/worktree-cleanup`           | Relative link to `../../.ai/.agents/skills/worktree-cleanup`                                                                     |
+| `.agents/skills/cleanup-worktree`           | Relative link to `../../.ai/.agents/skills/cleanup-worktree`                                                                     |
 | `.agents/skills/teacher`                    | Relative link to `../../.ai/.agents/skills/teacher`                                                                              |
 | `.agents/skills/setup-local-codex`          | Relative link to `../../.ai/.agents/skills/setup-local-codex`                                                                    |
 | `.codex/config.toml`                        | Byte-exact snapshot of `.ai/.codex/config.toml`, currently the only canonical config content                                     |
@@ -75,7 +75,7 @@ copy credentials.
 ## Existing Installations and Skill Renames
 
 Run the setup command above to install the current skill links and retire
-previously generated links, including `show-plan-progress`. Only untracked symlinks with the exact old generated relative
+previously generated links, including `show-plan-progress` and `worktree-cleanup`. Only untracked symlinks with the exact old generated relative
 target are removed, even if dangling after source renaming. Setup verifies new
 outputs before removing old links. Custom entries, wrong links, tracked paths,
 and case aliases stop setup before writes; resolve them explicitly. Existing
@@ -162,7 +162,7 @@ After setup, verify in a fresh client:
 
 1. Inspect `/skills`, or read-only app-server `skills/list` with the project
    root in `cwds` and `forceReload: true`. Confirm `create-plan`,
-   `worktree-setup`, `git-commit`, `pull-request`, `show-summary`, `worktree-cleanup`, `teacher`,
+   `worktree-setup`, `git-commit`, `pull-request`, `show-summary`, `cleanup-worktree`, `teacher`,
    `setup-local-codex`,
    `manual-qa-checklist`, and `brainstorm` are enabled and resolve to this
    project's source. File inspection alone does not prove native discovery.

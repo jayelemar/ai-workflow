@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cleanup Worktree"
+  short_description: "Clean selected plans, worktrees, and task resources"
+  default_prompt: "Use $cleanup-worktree to inventory plans and show cleanup scope options."

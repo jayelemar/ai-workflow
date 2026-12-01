@@ -33,7 +33,7 @@ installed files, account mappings, conflict recovery, and verification.
 | Controlled planned | Authentication, authorization, payments, secrets, migrations, destructive behavior, or another named security or trust boundary changes | One living plan | Independent final review |
 
 [Brainstorm](.agents/skills/brainstorm/SKILL.md) keeps exploration read-only until
-the explicit `CREATE_PLAN` command hands the discussion to Create Plan.
+an explicit `CREATE_PLAN` handoff, or an eligible simple fix uses `APPLY_FIX`.
 
 [Teacher](.agents/skills/teacher/SKILL.md) starts only with `$teacher`. It teaches
 the active chat task in small steps while the user writes product code; it creates
@@ -58,6 +58,8 @@ $brainstorm Explore this ticket.
 
 CREATE_PLAN
 
+APPLY_FIX
+
 $create-plan Save a plan for the requested change.
 
 /goal Implement .ai/plans/example-change.md. Preserve its boundaries, keep the plan updated, run every required validation, and finish only when its definition of done is proven.
@@ -72,7 +74,7 @@ $show-summary
 
 $setup-local-codex
 
-$worktree-cleanup
+$cleanup-worktree
 
 $manual-qa-checklist
 
@@ -127,14 +129,14 @@ under [Task Resources](instructions/shared/task-resources.md).
 
 | Skill                                                              | Purpose                                                      |
 | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| [Brainstorm](.agents/skills/brainstorm/SKILL.md)                   | Explore ideas; plan only after `CREATE_PLAN`                 |
+| [Brainstorm](.agents/skills/brainstorm/SKILL.md)                   | Explore ideas; then create a plan or apply an eligible fix   |
 | [Create Plan](.agents/skills/create-plan/SKILL.md)                 | Create, revise, and review implementation plans              |
 | [Worktree Setup](.agents/skills/worktree-setup/SKILL.md)           | Prepare native worktrees and independent task context        |
 | [Git Commit](.agents/skills/git-commit/SKILL.md)                   | Organize and create authorized local commits                 |
 | [Pull Request](.agents/skills/pull-request/SKILL.md)               | Preview a PR and publish after exact-preview approval        |
 | [Show Summary](.agents/skills/show-summary/SKILL.md)               | Show a short, nontechnical summary in chat                   |
 | [Setup Local Codex](.agents/skills/setup-local-codex/SKILL.md)     | Bootstrap instructions and install project-local Codex setup |
-| [Worktree Cleanup](.agents/skills/worktree-cleanup/SKILL.md)       | Inventory and clean selected plans after exact confirmation  |
+| [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md)       | Inventory and clean bulk-selected plans after confirmation   |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
 | [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task while the user writes product code     |
 
@@ -180,30 +182,26 @@ hidden, and nested entries. It also preserves resource manifests, their containi
 artifact directories, and the resource coordination lock, including malformed or
 unresolved evidence. It never operates Docker or Simulator providers.
 
-For selected plans, use [Worktree Cleanup](.agents/skills/worktree-cleanup/SKILL.md):
+For selected plans, use [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md).
+It first shows a complete read-only inventory, then accepts one cleanup scope:
 
 ```text
-$worktree-cleanup
-plan: .ai/plans/<plan-name>.md
+CLEAN_UP_ALL
+
+CLEAN_UP_EXCEPT saved-outfit-details.md, platform-services-mobile.md
+
+CANCEL
 ```
 
-To include all plans except named ones, use:
-
-```text
-$worktree-cleanup
-include everything except saved-outfit-details.md and platform-services-mobile.md
-```
-
-That utility owns inventory, exact confirmation, reinspection, and branch
-retention. Deliberate `all-plans: true` and the exclusion form include active
-plans unless excluded. Exclusions preserve those plans, their worktrees, and
-owned records and every execution/resource. With no selector, it only inventories
-and shows examples. The complete preview includes recorded Docker resources and
-dedicated devices; only exact `PROCEED_CLEAN_UP` authorizes deletion, while
-`CANCEL` leaves everything unchanged. After the same exact confirmation, resources are deleted
-before worktrees, and plans/evidence last. Source checkouts, branches, runtimes,
-and shared/base images survive. Failure or unexpected sharing keeps the plan
-and artifact for recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
+The utility shows a bullet summary of selected and preserved plans, worktrees,
+records, resources, retained branches, and discarded local changes before only
+exact `PROCEED_CLEAN_UP` authorizes deletion. `CANCEL` leaves everything
+unchanged. Bulk cleanup includes active plans unless explicitly excluded;
+exclusions preserve those plans, their worktrees, owned records, and every
+execution/resource. After confirmation, resources are deleted before worktrees,
+and plans/evidence last. Source checkouts, branches, runtimes, and shared/base
+images survive. Failure or unexpected sharing keeps the plan and artifact for
+recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 
 ### Task resource verification map
 
