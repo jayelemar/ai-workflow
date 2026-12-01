@@ -23,6 +23,7 @@ work or accumulating unnecessary simulators and emulators.
   has already selected the platforms. Reuse that choice across tasks and reruns
   until the user changes it; do not save it as a global preference. Documentation
   changes and changes requiring no native checks do not trigger this question.
+- For iOS virtual devices, use DeviceHub—not the Simulator app.
 - Wait for the answer before selecting, creating, booting, or testing on a
   device. Continue independent work while waiting. Do not infer a choice from
   available or running devices, or default to both platforms.
