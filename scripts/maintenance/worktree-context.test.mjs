@@ -136,9 +136,10 @@ async function fixture(t, count, { workflowObjectFormat } = {}) {
   await init(workflow, workflowObjectFormat);
   const canonical = {
     ".gitignore":
-      "*\n!/.gitignore\n!/.node-version\n!/AGENTS.md\n!/README.md\n!/.codex/\n!/.codex/config.toml\n!/docs/\n!/docs/**\n!/scripts/\n!/scripts/**\n!/.agents/\n!/.agents/**\n!/instructions/\n!/instructions/shared/\n!/instructions/shared/**\n!/instructions/mobile/\n!/instructions/mobile/**\n!/instructions/desktop/\n!/instructions/desktop/**\n!/instructions/web/\n!/instructions/web/**\n!/instructions/server/\n!/instructions/server/**\n",
+      "*\n!/.gitignore\n!/.node-version\n!/AGENTS.md\n!/README.md\n!/pnpm-workspace.yaml\n!/.codex/\n!/.codex/config.toml\n!/docs/\n!/docs/**\n!/scripts/\n!/scripts/**\n!/.agents/\n!/.agents/**\n!/instructions/\n!/instructions/shared/\n!/instructions/shared/**\n!/instructions/mobile/\n!/instructions/mobile/**\n!/instructions/desktop/\n!/instructions/desktop/**\n!/instructions/web/\n!/instructions/web/**\n!/instructions/server/\n!/instructions/server/**\n",
     "AGENTS.md": "Workflow baseline\n",
     "README.md": "Workflow readme\n",
+    "pnpm-workspace.yaml": "allowBuilds:\n  esbuild: false\n",
     ".node-version": "22.23.1\n",
     ".codex/config.toml": 'model = "fixture"\n',
     ".husky/pre-commit":

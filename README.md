@@ -256,6 +256,8 @@ rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focu
 
 Dependency installation enables Husky hooks in this nested repository. Each hook
 selects Node `22.23.1` through `fnm`, then its pinned Corepack pnpm 11 release.
+The checked-in pnpm policy explicitly denies `esbuild` lifecycle scripts; the
+workflow test runtime does not require that script.
 Before a commit, the hook runs `health` for source, routing, configuration, and
 formatting checks. Before a push, it runs `health:push`: static health checks
 always run, and changed files across every pushed ref select the affected test

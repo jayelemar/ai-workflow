@@ -31,6 +31,7 @@ const BOOTSTRAP_SOURCE_PATHS = [
   "README.md",
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
 ];
 
 const CANONICAL_INSTRUCTION_ROOTS = [
@@ -82,6 +83,7 @@ const FORMAT_ROOTS = [
   "scripts",
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
 ];
 
 const REFERENCE_ROOTS = [

@@ -30,6 +30,7 @@ const bootstrapPaths = [
   "README.md",
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
 ];
 
 const localInstructionPaths = [
