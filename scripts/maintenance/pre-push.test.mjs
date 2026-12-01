@@ -51,6 +51,14 @@ test("executable instructions and production scripts select their regression sui
       "scripts/maintenance/cleanup-local.test.mjs",
     ],
     [
+      "scripts/maintenance/cleanup-codex-history.mjs",
+      "scripts/maintenance/cleanup-codex-history.test.mjs",
+    ],
+    [
+      "scripts/maintenance/session-prune-unlink.py",
+      "scripts/maintenance/cleanup-codex-history.test.mjs",
+    ],
+    [
       "scripts/maintenance/health-check.mjs",
       "scripts/maintenance/health-check.test.mjs",
     ],

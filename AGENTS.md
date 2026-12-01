@@ -171,9 +171,11 @@ Use these role defaults unless the user explicitly requests another runtime:
 - When adding, moving, or removing a portable instruction, update the ignored
   `instructions/index.md` routing. Keep one project-local index; do not add a
   duplicate CI index.
-- Install `.ai` dependencies to enable its local Husky hooks. The pre-commit
-  hook runs `pnpm health`; the pre-push hook runs `pnpm health:push` (static checks plus affected tests). Fix failed
-  checks before delivery; do not bypass hooks to publish failing changes.
+- Install `.ai` dependencies to enable its local Husky hooks. The hooks select
+  Node `22.23.1` through `fnm` and run the pinned pnpm 11 commands: pre-commit
+  runs `health`; pre-push runs `health:push` (static checks plus affected
+  tests). Fix failed checks before delivery; do not bypass hooks to publish
+  failing changes.
 - Worktree execution may use the original workspace resource helper to update
   only its canonical task resource artifact, temporary coordination lock, and
   source-plan resource identity marker under

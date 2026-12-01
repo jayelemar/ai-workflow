@@ -26,6 +26,13 @@ export function selectTests(paths) {
       selected.add(setupTests);
     } else if (file === "scripts/maintenance/cleanup-local.mjs") {
       selected.add("scripts/maintenance/cleanup-local.test.mjs");
+    } else if (
+      [
+        "scripts/maintenance/cleanup-codex-history.mjs",
+        "scripts/maintenance/session-prune-unlink.py",
+      ].includes(file)
+    ) {
+      selected.add("scripts/maintenance/cleanup-codex-history.test.mjs");
     } else if (file === "scripts/maintenance/health-check.mjs") {
       [healthTests, hookTests, selectorTests].forEach((test) =>
         selected.add(test),

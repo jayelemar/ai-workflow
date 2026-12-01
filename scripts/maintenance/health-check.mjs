@@ -26,10 +26,12 @@ const BOOTSTRAP_SOURCE_PATHS = [
   ".gitignore",
   ".husky/pre-commit",
   ".husky/pre-push",
+  ".node-version",
   "AGENTS.md",
   "README.md",
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
 ];
 
 const CANONICAL_INSTRUCTION_ROOTS = [
@@ -81,6 +83,7 @@ const FORMAT_ROOTS = [
   "scripts",
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
 ];
 
 const REFERENCE_ROOTS = [

@@ -67,6 +67,7 @@ const skillNames = [
   "pull-request",
   "show-summary",
   "cleanup-worktree",
+  "session-prune",
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",
@@ -169,7 +170,7 @@ const installWorkflow = async (projectRoot, { nestedGit = true } = {}) => {
     `${JSON.stringify(
       {
         name: "@fixture/ai-workflow",
-        packageManager: "pnpm@10.34.4",
+        packageManager: "pnpm@11.28.11",
         private: true,
         type: "module",
         scripts: {
@@ -198,7 +199,7 @@ const createFixture = async ({ initializeParent = true } = {}) => {
   await mkdir(projectRoot);
   await writeFile(
     path.join(projectRoot, "package.json"),
-    '{"private":true,"packageManager":"pnpm@10.34.4"}\n',
+    '{"private":true,"packageManager":"pnpm@11.28.11"}\n',
   );
   if (initializeParent) {
     await git(projectRoot, "init", "-q");

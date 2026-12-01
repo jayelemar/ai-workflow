@@ -5,8 +5,10 @@
 !/.gitignore
 !/AGENTS.md
 !/README.md
+!/.node-version
 !/package.json
 !/pnpm-lock.yaml
+!/pnpm-workspace.yaml
 !/.agents/
 !/.agents/skills/
 !/.agents/skills/**
