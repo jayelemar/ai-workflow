@@ -30,16 +30,28 @@ Before staging or committing, inspect:
 
 ## Protected Branches
 
-Immediately after identifying the current branch, stop when it is one of:
+Immediately after identifying the current branch, apply this rule when it is one of:
 
 - `main`
 - `dev`
 - `staging`
 - `development`
 
-Ask the user for explicit permission to run the Git commit workflow on
-that branch before inspecting changes, staging files, or creating commits. Do
-not continue on a protected branch without that permission.
+If the same request explicitly asks to push or create a pull request, create a
+focused child branch from the protected branch before staging changes. Treat
+the protected branch as the default PR base unless the user named another
+base. Do not create the local commit on the protected branch.
+
+Otherwise, ask the user for explicit permission to run the Git commit workflow
+on that branch before inspecting changes, staging files, or creating commits.
+Do not continue on a protected branch without that permission.
+
+## Chained Delivery
+
+This skill creates local commits only. When the same request explicitly asks
+to push or create a pull request, finish the local commit and then use the
+`pull-request` skill for publication. Pass along the selected child branch and
+the user-named base, or the protected branch used as the default base.
 
 ## Grouping Rules
 
