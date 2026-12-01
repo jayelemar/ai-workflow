@@ -30,12 +30,18 @@ test("installed hooks stop failing commits and pushes and allow passing ones", a
         await readFile(path.join(workflowRoot, ".husky", hook)),
       );
     }
-    const pnpm = path.join(bin, "pnpm");
+    const fnm = path.join(bin, "fnm");
+    const corepack = path.join(bin, "corepack");
     await writeFile(
-      pnpm,
-      '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOOK_LOG"\nif [ "$1" = health:push ]; then cat >> "$HOOK_INPUT"; fi\nexit "$HOOK_RESULT"\n',
+      fnm,
+      '#!/bin/sh\n[ "$1" = exec ] && [ "$2" = --using=22.23.1 ] && [ "$3" = -- ] || exit 2\nshift 3\nexec "$@"\n',
     );
-    await chmod(pnpm, 0o755);
+    await writeFile(
+      corepack,
+      '#!/bin/sh\n[ "$1" = pnpm@11.28.11 ] || exit 2\nprintf "%s\\n" "${2}" >> "$HOOK_LOG"\nif [ "$2" = health:push ]; then cat >> "$HOOK_INPUT"; fi\nexit "$HOOK_RESULT"\n',
+    );
+    await chmod(fnm, 0o755);
+    await chmod(corepack, 0o755);
     const env = {
       ...process.env,
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,

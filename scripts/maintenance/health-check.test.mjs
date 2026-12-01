@@ -25,6 +25,7 @@ const bootstrapPaths = [
   ".gitignore",
   ".husky/pre-commit",
   ".husky/pre-push",
+  ".node-version",
   "AGENTS.md",
   "README.md",
   "package.json",
@@ -73,6 +74,9 @@ const createFixture = async () => {
     ".agents/skills/setup-local-codex/SKILL.md",
     ".agents/skills/cleanup-worktree/SKILL.md",
     ".agents/skills/cleanup-worktree/references/cleanup-procedure.md",
+    ".agents/skills/session-prune/SKILL.md",
+    ".agents/skills/session-prune/agents/openai.yaml",
+    ".agents/skills/session-prune/references/cleanup-procedure.md",
     ".agents/skills/teacher/SKILL.md",
     ".agents/skills/teacher/agents/openai.yaml",
     "prompts/skill-discovery.md",
@@ -83,6 +87,7 @@ const createFixture = async () => {
     "instructions/web/wcag.md",
     "instructions/server/security.md",
     "scripts/check.test.mjs",
+    "scripts/maintenance/session-prune-unlink.py",
   ];
   for (const relativePath of sourcePaths) {
     await writeFixtureFile(root, relativePath);
@@ -1461,8 +1466,11 @@ test("local Git hooks delegate to the existing health commands", async () => {
   );
   assert.equal(packageJson.scripts.prepare, "husky");
   for (const [hook, command] of [
-    ["pre-commit", "pnpm health"],
-    ["pre-push", "pnpm health:push"],
+    ["pre-commit", "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health"],
+    [
+      "pre-push",
+      "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health:push",
+    ],
   ]) {
     assert.equal(
       (await readFile(path.join(workflowRoot, ".husky", hook), "utf8")).trim(),

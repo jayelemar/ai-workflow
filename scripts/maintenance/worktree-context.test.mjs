@@ -136,12 +136,15 @@ async function fixture(t, count, { workflowObjectFormat } = {}) {
   await init(workflow, workflowObjectFormat);
   const canonical = {
     ".gitignore":
-      "*\n!/.gitignore\n!/AGENTS.md\n!/README.md\n!/.codex/\n!/.codex/config.toml\n!/docs/\n!/docs/**\n!/scripts/\n!/scripts/**\n!/.agents/\n!/.agents/**\n!/instructions/\n!/instructions/shared/\n!/instructions/shared/**\n!/instructions/mobile/\n!/instructions/mobile/**\n!/instructions/desktop/\n!/instructions/desktop/**\n!/instructions/web/\n!/instructions/web/**\n!/instructions/server/\n!/instructions/server/**\n",
+      "*\n!/.gitignore\n!/.node-version\n!/AGENTS.md\n!/README.md\n!/.codex/\n!/.codex/config.toml\n!/docs/\n!/docs/**\n!/scripts/\n!/scripts/**\n!/.agents/\n!/.agents/**\n!/instructions/\n!/instructions/shared/\n!/instructions/shared/**\n!/instructions/mobile/\n!/instructions/mobile/**\n!/instructions/desktop/\n!/instructions/desktop/**\n!/instructions/web/\n!/instructions/web/**\n!/instructions/server/\n!/instructions/server/**\n",
     "AGENTS.md": "Workflow baseline\n",
     "README.md": "Workflow readme\n",
+    ".node-version": "22.23.1\n",
     ".codex/config.toml": 'model = "fixture"\n',
-    ".husky/pre-commit": "pnpm health\n",
-    ".husky/pre-push": "pnpm health:full\n",
+    ".husky/pre-commit":
+      "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health\n",
+    ".husky/pre-push":
+      "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health:push\n",
     "docs/removed.md": "Selected canonical deletion\n",
     "instructions/shared/testing.md": "Shared test principles\n",
     "instructions/mobile/ui.md": "Mobile guidance\n",

@@ -20,10 +20,10 @@ and does not discover or generate project instructions.
 Run only after an explicit local setup request, from the containing project root (Git or unversioned):
 
 ```bash
-rtk proxy corepack pnpm@10.34.4 --dir .ai setup:codex
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:codex
 ```
 
-From `.ai`, the equivalent is `rtk proxy corepack pnpm@10.34.4 setup:codex`.
+From `.ai`, the equivalent is `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 setup:codex`.
 After instruction bootstrap, delegate all installation mutation, preflight, and validation to the
 [setup utility](../scripts/setup/agents-override.mjs). Do not add independent
 installation filesystem, Git, or workflow-stage logic.
@@ -44,6 +44,7 @@ state, and installs these project-local outputs:
 | `.agents/skills/show-summary`               | Relative link to `../../.ai/.agents/skills/show-summary`                                                                         |
 | `.agents/skills/manual-qa-checklist`        | Relative link to `../../.ai/.agents/skills/manual-qa-checklist`                                                                  |
 | `.agents/skills/cleanup-worktree`           | Relative link to `../../.ai/.agents/skills/cleanup-worktree`                                                                     |
+| `.agents/skills/session-prune`              | Relative link to `../../.ai/.agents/skills/session-prune`                                                                        |
 | `.agents/skills/teacher`                    | Relative link to `../../.ai/.agents/skills/teacher`                                                                              |
 | `.agents/skills/setup-local-codex`          | Relative link to `../../.ai/.agents/skills/setup-local-codex`                                                                    |
 | `.codex/config.toml`                        | Byte-exact snapshot of `.ai/.codex/config.toml`, currently the only canonical config content                                     |
@@ -163,7 +164,7 @@ After setup, verify in a fresh client:
 1. Inspect `/skills`, or read-only app-server `skills/list` with the project
    root in `cwds` and `forceReload: true`. Confirm `create-plan`,
    `worktree-setup`, `git-commit`, `pull-request`, `show-summary`, `cleanup-worktree`, `teacher`,
-   `setup-local-codex`,
+   `session-prune`, `setup-local-codex`,
    `manual-qa-checklist`, and `brainstorm` are enabled and resolve to this
    project's source. File inspection alone does not prove native discovery.
 2. Ask for instruction sources; verify root-first routing. Plan creation loads

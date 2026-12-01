@@ -16,7 +16,7 @@ approval, then continues setup in the same session.
 For manual setup, run from the containing project root (Git or unversioned):
 
 ```bash
-rtk proxy corepack pnpm@10.34.4 --dir .ai setup:codex
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:codex
 ```
 
 Restart Codex from the trusted project root afterward. The utility preserves
@@ -75,6 +75,8 @@ $show-summary
 $setup-local-codex
 
 $cleanup-worktree
+
+$session-prune
 
 $manual-qa-checklist
 
@@ -137,12 +139,15 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Show Summary](.agents/skills/show-summary/SKILL.md)               | Show a short, nontechnical summary in chat                   |
 | [Setup Local Codex](.agents/skills/setup-local-codex/SKILL.md)     | Bootstrap instructions and install project-local Codex setup |
 | [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md)       | Inventory and clean bulk-selected plans after confirmation   |
+| [Session Prune](.agents/skills/session-prune/SKILL.md)             | Permanently clean Codex sessions older than seven days       |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
 | [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task while the user writes product code     |
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local
 setup requires a setup request; selected cleanup requires its complete inventory
-and exact confirmation. Read-only skill discovery, instruction management, and
+and exact confirmation. `$session-prune` inventories every local Codex profile,
+excludes live sessions, and requires two exact confirmations before permanently
+deleting only session transcripts older than seven days. Read-only skill discovery, instruction management, and
 returning worktree docs remain [independent prompts](prompts/README.md).
 
 [Return Worktree Docs](prompts/return-worktree-docs.md) reviews task-owned
@@ -175,8 +180,9 @@ records remain ignored and untracked. A Git parent must not track `.ai` paths.
 
 Ignored legacy records cannot authorize execution. Preserve them unless cleanup
 is explicitly requested. Preview legacy cleanup from `.ai` with
-`rtk proxy pnpm cleanup:local`; use `--apply` only with explicit deletion
-authority. Its [implementation](scripts/maintenance/cleanup-local.mjs) owns
+`rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 cleanup:local`;
+use `--apply` only with explicit deletion authority. Its
+[implementation](scripts/maintenance/cleanup-local.mjs) owns
 containment checks and excludes the entire `plans/` tree, including linked,
 hidden, and nested entries. It also preserves resource manifests, their containing
 artifact directories, and the resource coordination lock, including malformed or
@@ -205,17 +211,17 @@ recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 
 ### Task resource verification map
 
-| Entry/state                         | Expected result                                                                                                                     | Verification / prerequisites                                                                                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main or prepared-worktree execution | First allocation initializes one source manifest; executions and resources stay isolated; children receive context                  | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`; readable source plan and writable canonical artifact/marker/lock              |
-| New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback |
-| Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion  | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                              |
-| Failure / retry                     | Partial cleanup retains plan/artifact; exact-ID retry tolerates absence; shared images remain with evidence                         | `reconcile`, `release`, and a fresh inventory under [recovery guidance](instructions/shared/task-resources.md#recovery); never infer ownership from names                                   |
-| Explicit resume                     | Ownership, provider identity and current use are checked before activation; provider changes block allocation                       | Original helper `init --resume`, manager/store/CLI tests, and available matching local providers                                                                                            |
-| Final file phase                    | Only confirmed cleanup transitions are accepted; the existing lock protects worktrees, plans and records until removal finishes     | `verifyFileCleanupUnlocked`, manager filesystem regressions and the cleanup procedure; retain the original preview and successful cleanup result                                            |
-| Normal tracked fixture teardown     | Only bound allocations are removed after verification; refusal cannot reach raw Docker fallback                                     | `scripts/resources/disposal.test.mjs`, `fixtures.test.mjs`, `compose.test.mjs`, and the standalone native Docker harness                                                                    |
-| Fast repository verification        | Schema, record, provider-boundary, cleanup preservation, and guidance regressions pass                                              | `rtk proxy pnpm health` and `rtk proxy pnpm test:focused` from `.ai`; installed pinned dependencies                                                                                         |
-| Real lifecycle evidence             | Disposable local Docker/iOS creation, confirmation/refusal, deletion, and preservation are verified                                 | Explicit disposable provider smoke named by the executing plan; local Docker and selected installed iOS runtime; mocked tests alone leave this unverified                                   |
+| Entry/state                         | Expected result                                                                                                                     | Verification / prerequisites                                                                                                                                                                             |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main or prepared-worktree execution | First allocation initializes one source manifest; executions and resources stay isolated; children receive context                  | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`; readable source plan and writable canonical artifact/marker/lock                           |
+| New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback              |
+| Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion  | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                                           |
+| Failure / retry                     | Partial cleanup retains plan/artifact; exact-ID retry tolerates absence; shared images remain with evidence                         | `reconcile`, `release`, and a fresh inventory under [recovery guidance](instructions/shared/task-resources.md#recovery); never infer ownership from names                                                |
+| Explicit resume                     | Ownership, provider identity and current use are checked before activation; provider changes block allocation                       | Original helper `init --resume`, manager/store/CLI tests, and available matching local providers                                                                                                         |
+| Final file phase                    | Only confirmed cleanup transitions are accepted; the existing lock protects worktrees, plans and records until removal finishes     | `verifyFileCleanupUnlocked`, manager filesystem regressions and the cleanup procedure; retain the original preview and successful cleanup result                                                         |
+| Normal tracked fixture teardown     | Only bound allocations are removed after verification; refusal cannot reach raw Docker fallback                                     | `scripts/resources/disposal.test.mjs`, `fixtures.test.mjs`, `compose.test.mjs`, and the standalone native Docker harness                                                                                 |
+| Fast repository verification        | Schema, record, provider-boundary, cleanup preservation, and guidance regressions pass                                              | `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health` and `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focused`; installed pinned dependencies |
+| Real lifecycle evidence             | Disposable local Docker/iOS creation, confirmation/refusal, deletion, and preservation are verified                                 | Explicit disposable provider smoke named by the executing plan; local Docker and selected installed iOS runtime; mocked tests alone leave this unverified                                                |
 
 All provisioning code, dependencies, and verification live in `.ai`; no application
 package or server checkout is required. CLI tests use arbitrary configuration
@@ -238,20 +244,22 @@ chosen command and fixture UUID in the executing plan before running it.
 
 ## Checks
 
-The independent package requires Node `>=20.20.2` and pins its toolchain. From
+The independent package requires Node `>=22.13` and pins its toolchain. From
 the containing workspace:
 
 ```bash
-rtk proxy corepack pnpm@10.34.4 --dir .ai --ignore-workspace install --frozen-lockfile
-rtk proxy corepack pnpm@10.34.4 --dir .ai health
-rtk proxy corepack pnpm@10.34.4 --dir .ai health:full
-rtk proxy corepack pnpm@10.34.4 --dir .ai test:focused
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai --ignore-workspace install --frozen-lockfile
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health:full
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focused
 ```
 
-Dependency installation enables Husky hooks in this nested repository.
-Before a commit, the hook runs `pnpm health` for source, routing, configuration,
-and formatting checks. Before a push, it runs `pnpm health:push`: static health checks always run,
-and changed files across every pushed ref select the affected test suites.
+Dependency installation enables Husky hooks in this nested repository. Each hook
+selects Node `22.23.1` through `fnm`, then its pinned Corepack pnpm 11 release.
+Before a commit, the hook runs `health` for source, routing, configuration, and
+formatting checks. Before a push, it runs `health:push`: static health checks
+always run, and changed files across every pushed ref select the affected test
+suites.
 Ordinary skills and documentation run the fast guidance tests. Setup code and
 the setup reference run setup regressions; worktree setup instructions run
 the worktree regressions, including executable Markdown. Hook and health
@@ -261,13 +269,14 @@ tracked and untracked edits, are included because tests execute the current chec
 New remote refs, unavailable comparison commits, unknown file types, toolchain
 changes, and direct invocation without Git's ref input fall back to the full
 suite. Ref deletions still run static health. This selection reduces routine
-push time; it does not run every regression on every push. Use `pnpm health:full`
+push time; it does not run every regression on every push. Use
+`rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health:full`
 for explicit comprehensive validation. No validation cache or remote fetch is used. A failed check stops the Git operation. Validation runs
 locally; no GitHub Actions workflow or separate CI instruction index is needed.
 Keep the ignored `instructions/index.md` current when instructions change.
 
 Health can also run anywhere with
-`rtk proxy node /absolute/path/to/.ai/scripts/maintenance/health-check.mjs`
+`rtk proxy fnm exec --using=22.23.1 -- node /absolute/path/to/.ai/scripts/maintenance/health-check.mjs`
 (add `--full` for full checks). It validates tracked source, contained
 instruction routes, and `.codex/config.toml` syntax and documented field types
 using a pinned TOML parser; errors omit config excerpts. Static checks do not

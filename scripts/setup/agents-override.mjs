@@ -27,6 +27,7 @@ const SKILL_NAMES = [
   "pull-request",
   "show-summary",
   "cleanup-worktree",
+  "session-prune",
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",

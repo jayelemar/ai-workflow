@@ -26,6 +26,7 @@ const BOOTSTRAP_SOURCE_PATHS = [
   ".gitignore",
   ".husky/pre-commit",
   ".husky/pre-push",
+  ".node-version",
   "AGENTS.md",
   "README.md",
   "package.json",
