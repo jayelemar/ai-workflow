@@ -21,6 +21,16 @@ test("the change skill uses progressive disclosure", async () => {
   assert.match(skill, /references\/plan-template\.md/);
   assert.doesNotMatch(skill, /## Implement safely|## Review controlled work/);
   assert.match(plan, /## Tasks and Progress/);
+  assert.match(plan, /## Execution Environment/);
+  assert.match(skill, /current checkout or\s+requires a worktree/);
+  assert.match(
+    skill,
+    /inspect effective\s+configuration at each\s+consuming boundary/,
+  );
+  assert.match(
+    skill,
+    /does not authorize `\$worktree-setup`, task-resource\s+initialization/,
+  );
   assert.match(
     plan,
     /generated filename stem must contain 2–4 meaningful\s+words/i,
@@ -29,6 +39,31 @@ test("the change skill uses progressive disclosure", async () => {
   assert.match(plan, /\/goal Implement <exact-plan-path>/);
   assert.match(review, /Review the actual Git diff/);
   assert.match(metadata, /\$create-plan/);
+});
+
+test("brainstorm offers a guarded direct-fix handoff", async () => {
+  const [skill, metadata] = await Promise.all([
+    read(".agents/skills/brainstorm/SKILL.md"),
+    read(".agents/skills/brainstorm/agents/openai.yaml"),
+  ]);
+
+  assert.match(
+    skill,
+    /Type CREATE_PLAN to save an implementation plan, or APPLY_FIX to fix it directly\./,
+  );
+  assert.match(
+    skill,
+    /Accept only exact uppercase `CREATE_PLAN` or `APPLY_FIX`/,
+  );
+  assert.match(
+    skill,
+    /without creating a saved plan,\s+worktree, or task-owned resources/,
+  );
+  assert.match(
+    skill,
+    /Never offer or accept `APPLY_FIX` to bypass authentication,[\s\S]+trust boundary/,
+  );
+  assert.match(metadata, /APPLY_FIX/);
 });
 
 test("routine, planned, and controlled work stay proportional", async () => {
@@ -292,10 +327,10 @@ test("successful setup emits only self-contained handoffs and failures cannot la
   );
 });
 
-test("workflow cleanup requires explicit scope, confirms, and preserves branches", async () => {
+test("workflow cleanup inventories, scopes, confirms, and preserves branches", async () => {
   const [cleanup, cleanupSkill, readme, promptIndex] = await Promise.all([
-    read(".agents/skills/worktree-cleanup/references/cleanup-procedure.md"),
-    read(".agents/skills/worktree-cleanup/SKILL.md"),
+    read(".agents/skills/cleanup-worktree/references/cleanup-procedure.md"),
+    read(".agents/skills/cleanup-worktree/SKILL.md"),
     read("README.md"),
     read("prompts/README.md"),
   ]);
@@ -304,25 +339,26 @@ test("workflow cleanup requires explicit scope, confirms, and preserves branches
     cleanupSkill,
     /Read and follow the complete \[cleanup procedure\]\(references\/cleanup-procedure\.md\)[\s\S]+before inventory, confirmation, or mutation/,
   );
-  assert.match(cleanup, /plan: \.ai\/plans\/<plan-name>\.md/);
-  assert.match(cleanup, /all-plans: true/);
-  const exclusionExample =
-    /include everything except saved-outfit-details\.md and platform-services-mobile\.md/;
+  assert.match(cleanup, /CLEAN_UP_ALL/);
+  const exclusionExample = /CLEAN_UP_EXCEPT plan-1\.md, plan-2\.md/;
+  const commaSeparatedExclusions =
+    /CLEAN_UP_EXCEPT [a-z0-9-]+\.md, [a-z0-9-]+\.md/;
   assert.match(cleanup, exclusionExample);
   for (const expectation of [
-    /Reject simultaneous\/repeated selectors/,
-    /With no selector[\s\S]+read-only plan inventory[\s\S]+without confirmation or mutation/,
-    /Selection defines eligibility, never checkboxes, prose, filenames, age/,
-    /including active\s+plans/,
-    /Reject paths,\s+duplicate names, and missing or unsafe exclusions before confirmation/,
-    /never\s+silently ignore an exclusion or fall back to including everything/,
-    /when every plan is excluded[\s\S]+without confirmation or mutation/,
-    /List both selected and excluded source plans before\s+confirmation/,
-    /excluded plans and their task roots and records are unselected\s+and must remain untouched/,
-    /repeat discovery, selector validation[\s\S]+same selector\s+before mutation/,
-    /Reject missing\s+plans/,
-    /Reject ambiguous\/shared ownership/,
-    /all source plans and references, including\s+unselected plans/,
+    /Build and display the complete inventory[\s\S]+as bullets[\s\S]+before accepting cleanup\s+scope/,
+    /Before requesting scope, display the complete inventory as bullets[\s\S]+For every plan, show[\s\S]+source\s+plan[\s\S]+resources and current use[\s\S]+shared\s+resources preserved/,
+    /blocker exists, show it as a bullet[\s\S]+stop without asking for scope or making a mutation/,
+    /Accept only exact uppercase `CLEAN_UP_ALL`, exact uppercase `CANCEL`, or/,
+    /separated by commas with optional surrounding whitespace/,
+    /Do not accept[\s\S]+`and`[\s\S]+legacy selector forms/,
+    /Scope selection alone grants no deletion authority/,
+    /include active plans unless excluded/,
+    /never\s+normalize an invalid command or fall back to cleaning everything/,
+    /An empty selected set stops without a confirmation or mutation/,
+    /selected and preserved[\s\S]+retained\s+branches[\s\S]+shared resources preserved/,
+    /Excluded plans,[\s\S]+remain untouched/,
+    /repeat discovery, scope-command validation[\s\S]+same scope command\s+before mutation/,
+    /Reject\s+ambiguous\/shared ownership/,
     /Type PROCEED_CLEAN_UP to clean up only the selected plans listed above, or CANCEL to stop\./,
     /Accept only exact uppercase `PROCEED_CLEAN_UP` or `CANCEL`/,
     /`CANCEL` stops unchanged/,
@@ -330,7 +366,6 @@ test("workflow cleanup requires explicit scope, confirms, and preserves branches
     /require a new `PROCEED_CLEAN_UP` or `CANCEL`/,
     /missing task root does not block source-record cleanup/,
     /Retain every Git branch/,
-    /Preserve unselected plans, task roots and records, unrelated records/,
     /Never\s+substitute global `cleanup:local`/,
     /withResourceLock\(sourceWorkspace, async/,
     /verifyFileCleanupUnlocked\(originalPreview, cleanupResult\)/,
@@ -340,17 +375,16 @@ test("workflow cleanup requires explicit scope, confirms, and preserves branches
   ])
     assert.match(cleanup, expectation);
   for (const source of [readme, promptIndex]) {
-    assert.match(source, /\$worktree-cleanup/);
-    assert.match(source, /plan: \.ai\/plans\/<plan-name>\.md/);
-    assert.match(source, /all-plans: true/);
-    assert.match(source, exclusionExample);
+    assert.match(source, /\$cleanup-worktree/);
+    assert.match(source, /CLEAN_UP_ALL/);
+    assert.match(source, commaSeparatedExclusions);
   }
 });
 
 test("workflow cleanup treats contained symlinks as leaves and rejects linked boundaries", async () => {
   const cleanup = (
     await read(
-      ".agents/skills/worktree-cleanup/references/cleanup-procedure.md",
+      ".agents/skills/cleanup-worktree/references/cleanup-procedure.md",
     )
   ).replace(/\s+/g, " ");
 
@@ -401,7 +435,7 @@ test("canonical skills declare matching metadata and enable normal matching", as
     "git-commit",
     "pull-request",
     "show-summary",
-    "worktree-cleanup",
+    "cleanup-worktree",
     "setup-local-codex",
     "manual-qa-checklist",
     "brainstorm",

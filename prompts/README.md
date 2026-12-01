@@ -15,16 +15,14 @@ Read `.ai/AGENTS.md` plus relevant routed instructions.
 - [Return worktree docs](return-worktree-docs.md): explain task-owned
   documentation, instruction, skill, and prompt changes and request separate approval for each
   parent file change. Exclude plans; review starts only on explicit invocation.
-- [Worktree cleanup](../.agents/skills/worktree-cleanup/SKILL.md) (`$worktree-cleanup`): inventory only
-  without a selector; select `plan: .ai/plans/<plan-name>.md` or explicitly
-  request bulk cleanup with `all-plans: true`, or use
-  `include everything except saved-outfit-details.md and platform-services-mobile.md`.
-  Bulk includes active plans unless explicitly excluded. Remove
-  only selected task resources, plans, worktrees, and owned records after
-  inspection and exact operator confirmation; resources are removed before worktrees, and
-  plans/evidence last. Preserve unselected plans/resources, source checkouts,
-  and all branches. Only exact `PROCEED_CLEAN_UP` authorizes cleanup; `CANCEL`
-  changes nothing. [Task Resources](../instructions/shared/task-resources.md)
+- [Cleanup worktree](../.agents/skills/cleanup-worktree/SKILL.md) (`$cleanup-worktree`): show a
+  complete read-only inventory, then select `CLEAN_UP_ALL`,
+  `CLEAN_UP_EXCEPT saved-outfit-details.md, platform-services-mobile.md`, or
+  `CANCEL`. The scope command does not delete anything: review its bullet
+  summary, then use exact `PROCEED_CLEAN_UP` to remove selected task resources,
+  plans, worktrees, and owned records. Resources are removed before worktrees,
+  and plans/evidence last. Preserve excluded plans/resources, source checkouts,
+  and all branches. [Task Resources](../instructions/shared/task-resources.md)
   owns creation context and recovery requirements.
 
 Return docs from the original workspace:
@@ -35,7 +33,8 @@ worktree: .worktrees/<task-name>
 ```
 
 [Brainstorm](../.agents/skills/brainstorm/SKILL.md) supports `$brainstorm` and
-brainstorming requests, remaining read-only until `CREATE_PLAN`.
+brainstorming requests, remaining read-only until `CREATE_PLAN` or an eligible
+`APPLY_FIX` handoff.
 
 [Teacher](../.agents/skills/teacher/SKILL.md) runs only when explicitly invoked
 as `$teacher`. It infers the active chat task, waits for `START`, teaches one

@@ -106,6 +106,13 @@ scripts, and sandboxed browser or network validation.
 Follow [Validation and Completion](../../AGENTS.md#validation-and-completion)
 for required versus optional evidence, completion blocking, and deferred checks.
 
+- Before publishing changes, run the repository's required pre-push validation
+  gate. If a test runner retains terminal I/O handles after an otherwise
+  successful suite, use diagnostics to distinguish those from application or
+  test-resource leaks. A forced shutdown is acceptable only after successful
+  tests and diagnostics confirm that no non-terminal handles remain; it never
+  waives investigation of failures or reported resource leaks.
+
 - For critical implemented user workflows, read and follow the
   [workflow verification map rules](documentation-runbooks.md#rules). Consult the
   project's documented map when selecting checks. Identify the affected user
