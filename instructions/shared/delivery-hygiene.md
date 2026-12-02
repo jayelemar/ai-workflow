@@ -61,20 +61,10 @@ Before a commit or push in a repository with documented hooks:
 
 ## GitHub Access
 
-- Check the configured integration's authenticated identity and access to the
-  resolved destination before publishing or asking for authentication setup.
-  Check each nested repository against its own destination. If the intended
-  account is unclear, ask which account to use before publishing.
-- For local workflows with multiple accounts, keep Git push credentials and
-  pull-request integration identities scoped to the destination repository.
-  Use the configured Git remote for pushes and the configured GitHub
-  integration for pull-request actions. Do not switch a shared account or
-  profile underneath another project.
-- The integration's configuration determines its authenticated account. Git
-  pushes use the SSH or HTTPS credentials configured for the push remote.
-- Keep commit author name and email settings separate from authentication.
-  Follow the repository's local identity and email privacy preferences without
-  changing existing history.
+Before GitHub repository checks, authentication troubleshooting, pushes, or
+pull-request actions, read and follow [GitHub Delivery](github-delivery.md).
+That file owns CLI account priority, command-scoped authentication, destination
+verification, and the distinction between CLI, Git, and commit identities.
 
 ## Commit Subjects and PR Titles
 

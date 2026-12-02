@@ -17,6 +17,13 @@ directly; afterward use `$setup-local-codex`. For manual CLI setup, complete tha
 bootstrap first if either file is missing; the utility requires a nonempty index
 and does not discover or generate project instructions.
 
+The tracked [GitHub delivery guide](../instructions/shared/github-delivery.md)
+ships with every clone. Bootstrap includes a `Load` route to
+`shared/github-delivery.md` in the local index; the setup skill adds that route
+when an existing index lacks it, preserving other guidance. The generated
+override routes through `.ai/AGENTS.md` and this index. No global Codex instruction
+files are required for GitHub account selection.
+
 Run only after an explicit local setup request, from the containing project root (Git or unversioned):
 
 ```bash

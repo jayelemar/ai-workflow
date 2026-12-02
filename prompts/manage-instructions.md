@@ -62,6 +62,14 @@ justify extra discovery or per-file approval questions.
 - When missing, include `.ai/instructions/index.md` and
   `.ai/instructions/local/architecture.md` in the single creation preview.
   Create all approved files in one run; a bootstrap with only these two is valid.
+- Include this route in the index so GitHub account selection works after a
+  fresh clone without global Codex instructions:
+
+  ```md
+  - Load `shared/github-delivery.md` before GitHub repository checks,
+    authentication troubleshooting, pushes, or pull-request actions.
+  ```
+
 - Add narrow local areas only with repeated implementation evidence; index and
   architecture may also use direct structural, manifest, script, and config
   evidence. No speculative placeholders or empty framework directories.

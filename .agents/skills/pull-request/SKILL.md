@@ -14,6 +14,7 @@ Read before acting:
 - `.ai/instructions/index.md`
 - repository-local `AGENTS.md` files
 - `.ai/instructions/shared/delivery-hygiene.md`
+- `.ai/instructions/shared/github-delivery.md`
 - repository-local pull request or branch instructions when present
 
 ## Inputs
@@ -46,9 +47,10 @@ Before drafting or mutating anything:
 5. Verify the parent branch exists in the destination repository. If unavailable,
    report the problem and ask for a correction; do not create or substitute it.
 
-Use the configured GitHub integration for remote checks and PR actions. Follow
-[GitHub Access](../../../instructions/shared/delivery-hygiene.md#github-access)
-to verify its identity and access to the destination.
+Before remote checks or PR actions, read and follow
+[GitHub Delivery](../../../instructions/shared/github-delivery.md). Use the local
+GitHub CLI and verify the selected account's identity and destination access as
+that guide requires.
 
 Resolving missing information does not approve publication. Confirm the resolved
 project and branch direction once, with the complete preview below when one is
@@ -180,10 +182,11 @@ After publication authorization:
    needed, using `git push` with the remote and branch specified explicitly.
    Never push the parent branch as part of this workflow.
 3. Create the pull request with the approved repository, base, head (qualified
-   by owner for a fork), title, and description through the configured GitHub
-   integration. Pass the repository and branches explicitly rather than relying
-   on working-directory or tool defaults. Do not assume or require GitHub CLI;
-   use it only when it is the configured or explicitly requested integration.
+   by owner for a fork), title, and description through the local GitHub CLI.
+   Pass the repository and branches explicitly rather than relying on
+   working-directory or tool defaults. Use a body file to preserve the exact
+   multiline description. An explicitly requested connector follows the account
+   verification rules in the GitHub delivery guide.
 4. Re-read the created pull request to confirm its repository, branch direction,
    title, description, and URL.
 

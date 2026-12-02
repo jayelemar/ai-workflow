@@ -16,8 +16,14 @@ Run only when the operator explicitly requests local project instruction setup.
    approval. After creating and validating the approved files, continue this
    setup in the same session; do not require a separate prompt invocation.
    If both files exist, continue directly.
-3. Run the documented setup command from the containing project root.
-4. If setup fails, follow the guide's recovery procedure and report the conflict
+3. Ensure `.ai/instructions/index.md` has a `Load` route to
+   `shared/github-delivery.md` before GitHub repository checks, authentication
+   troubleshooting, pushes, or pull-request actions. Add a missing route to an
+   existing index without replacing its valid routes or local guidance. The
+   tracked guide is shipped with this workflow; do not create global Codex
+   instruction files or depend on a machine-specific instruction directory.
+4. Run the documented setup command from the containing project root.
+5. If setup fails, follow the guide's recovery procedure and report the conflict
    and any partial writes.
-5. Report actual command output, exit status, and the remaining restart and
+6. Report actual command output, exit status, and the remaining restart and
    verification steps from the guide.
