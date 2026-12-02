@@ -59,34 +59,22 @@ Before a commit or push in a repository with documented hooks:
   blocker and stop the commit or push.
 - Do not bypass hooks or redirect shared Git configuration as a workaround.
 
-## GitHub Accounts
+## GitHub Access
 
-- Before GitHub delivery work, read `instructions/local/github.md` from this
-  workflow checkout when present. Resolve it from the workflow repository even
-  when working in its containing project. Setup creates an ignored template;
-  complete its mappings once. Placeholders are unconfigured and do not select an account.
-- Select the account for the actual Git repository and remote destination.
-  Nested repositories may use a different account from their containing project.
-- Check existing access before asking for authentication setup; follow local
-  GitHub instructions.
-- Keep repository-to-account mappings and profile paths in ignored local
-  instructions. Verify those files are ignored and untracked before adding
-  personal details. Public instructions and examples must use placeholders,
-  without real account names, email addresses, or machine-specific paths.
+- Check the configured integration's authenticated identity and access to the
+  resolved destination before publishing or asking for authentication setup.
+  Check each nested repository against its own destination. If the intended
+  account is unclear, ask which account to use before publishing.
 - For local workflows with multiple accounts, keep Git push credentials and
   pull-request integration identities scoped to the destination repository.
   Use the configured Git remote for pushes and the configured GitHub
   integration for pull-request actions. Do not switch a shared account or
   profile underneath another project.
-- Before publishing, verify the effective authenticated account and its access
-  to the intended repository. A repository argument, remote owner, or Git author
-  identity does not select the authenticated account. Git pushes use separately
-  configured SSH or HTTPS credentials; a connector can use another identity.
-  If the intended account is unclear, ask for that mapping before writing.
+- The integration's configuration determines its authenticated account. Git
+  pushes use the SSH or HTTPS credentials configured for the push remote.
 - Keep commit author name and email settings separate from authentication.
   Follow the repository's local identity and email privacy preferences without
-  changing existing history. Keeping account mappings private does not hide
-  commit or pull request authorship.
+  changing existing history.
 
 ## Commit Subjects and PR Titles
 

@@ -22,7 +22,7 @@ rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:cod
 Restart Codex from the trusted project root afterward. The utility preserves
 root guidance and installs project-local routing, skill links, and configuration.
 Read [Codex Setup](docs/codex-setup.md) before running setup for requirements,
-installed files, account mappings, conflict recovery, and verification.
+installed files, conflict recovery, and verification.
 
 ## Workflow
 

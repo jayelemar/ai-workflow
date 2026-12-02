@@ -46,10 +46,9 @@ Before drafting or mutating anything:
 5. Verify the parent branch exists in the destination repository. If unavailable,
    report the problem and ask for a correction; do not create or substitute it.
 
-When the local GitHub mapping provides a `GH_CONFIG_DIR` profile for the
-destination repository, run every GitHub CLI check and PR action with that
-profile. Verify its authenticated account and repository access first. Never
-switch the machine-wide active GitHub CLI account as a workflow shortcut.
+Use the configured GitHub integration for remote checks and PR actions. Follow
+[GitHub Access](../../../instructions/shared/delivery-hygiene.md#github-access)
+to verify its identity and access to the destination.
 
 Resolving missing information does not approve publication. Confirm the resolved
 project and branch direction once, with the complete preview below when one is
