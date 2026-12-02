@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { ContextSchema, ResourceMetadataSchema } from "./schema.mjs";
+import {
+  AndroidConfigurationSchema,
+  ContextSchema,
+  ResourceMetadataSchema,
+} from "./schema.mjs";
 import {
   initExecution,
   readManifest,
@@ -12,13 +16,22 @@ import {
 } from "./store.mjs";
 import { DockerProvider, ownershipLabels, owns } from "./docker.mjs";
 import { IOSProvider } from "./ios.mjs";
+import {
+  AndroidProvider,
+  localADB,
+  verifyAndroidAvailability,
+  verifyAndroidShutdown,
+} from "./android.mjs";
+import { androidName } from "./naming.mjs";
 
 function sameProvider(left, right) {
   return (
     left.type === right.type &&
     (left.type === "docker"
       ? left.endpoint === right.endpoint && left.daemonId === right.daemonId
-      : left.deviceSet === right.deviceSet)
+      : left.type === "ios"
+        ? left.deviceSet === right.deviceSet
+        : left.sdkRoot === right.sdkRoot)
   );
 }
 
@@ -36,9 +49,18 @@ export function environmentContext(environment = process.env) {
 }
 
 export class ResourceManager {
-  constructor({ docker = new DockerProvider(), ios = new IOSProvider() } = {}) {
+  constructor({
+    docker = new DockerProvider(),
+    ios = new IOSProvider(),
+    android = new AndroidProvider(),
+  } = {}) {
     this.docker = docker;
     this.ios = ios;
+    this.android = android;
+  }
+
+  provider(entry) {
+    return this[entry.provider.type];
   }
 
   async context(context) {
@@ -84,6 +106,8 @@ export class ResourceManager {
     for (const entry of resources) {
       if (entry.provider.type === "docker")
         await this.docker.verifyIdentity(entry.provider);
+      else if (entry.provider.type === "android")
+        await this.android.verifyIdentity(entry.provider);
       else if (!sameProvider(entry.provider, await this.ios.identity()))
         throw new Error(
           "Simulator device set changed; inspect the original provider",
@@ -98,7 +122,8 @@ export class ResourceManager {
               ownershipLabels(context, manifest, entry),
               containers,
             )
-          : await this.ios.verify(entry, { workspace: context.workspace });
+          : await this.provider(entry).verify(entry, context);
+      if (entry.provider.type === "android") verifyAndroidAvailability(status);
       if (status.state === "preserved")
         throw new Error(
           "Recorded resource is not available exclusively to this execution",
@@ -114,51 +139,67 @@ export class ResourceManager {
     const metadata = ResourceMetadataSchema.parse(options);
     if (metadata.expectedTags && kind !== "image")
       throw new Error("Expected image tags are only valid for image resources");
-    if (
-      metadata.compose &&
-      (kind === "ios-simulator" || provider.type !== "docker")
-    )
+    if (metadata.compose && provider.type !== "docker")
       throw new Error("Compose provenance is only valid for Docker resources");
     await this.context(context);
     return updateManifest(context, (manifest) => {
-      if (
-        !manifest.executions.find(
-          (execution) => execution.id === context.executionId,
-        )?.active
-      )
-        throw new Error("Execution was released");
-      if (
-        manifest.resources.some(
-          (entry) =>
-            entry.executionId === context.executionId &&
-            entry.provider.type === provider.type &&
-            !sameProvider(entry.provider, provider),
-        )
-      )
-        throw new Error(
-          "Execution provider identity changed; start a new execution for a different provider",
-        );
-      const id = randomUUID();
-      const entry = {
-        id,
-        executionId: context.executionId,
+      const entry = this.reserveEntry(
+        context,
+        manifest,
         kind,
-        state: "pending",
-        disposable: true,
-        createdAt: new Date().toISOString(),
         provider,
-        locator: null,
-        ...metadata,
         dependencies,
-        ownership: {
-          taskId: manifest.taskId,
-          executionId: context.executionId,
-          entryId: id,
-        },
-      };
-      manifest.resources.push(entry);
+        metadata,
+      );
       return { entry, labels: ownershipLabels(context, manifest, entry) };
     });
+  }
+
+  reserveEntry(
+    context,
+    manifest,
+    kind,
+    provider,
+    dependencies = [],
+    metadata = {},
+  ) {
+    if (
+      !manifest.executions.find(
+        (execution) => execution.id === context.executionId,
+      )?.active
+    )
+      throw new Error("Execution was released");
+    if (
+      manifest.resources.some(
+        (entry) =>
+          entry.executionId === context.executionId &&
+          entry.provider.type === provider.type &&
+          !sameProvider(entry.provider, provider),
+      )
+    )
+      throw new Error(
+        "Execution provider identity changed; start a new execution for a different provider",
+      );
+    const id = randomUUID();
+    const entry = {
+      id,
+      executionId: context.executionId,
+      kind,
+      state: "pending",
+      disposable: true,
+      createdAt: new Date().toISOString(),
+      provider,
+      locator: null,
+      ...metadata,
+      dependencies,
+      ownership: {
+        taskId: manifest.taskId,
+        executionId: context.executionId,
+        entryId: id,
+      },
+    };
+    manifest.resources.push(entry);
+    return entry;
   }
 
   async captureDocker(context, entryId, identity, { tags } = {}) {
@@ -353,17 +394,126 @@ export class ResourceManager {
     return locator;
   }
 
+  async createAndroid(context, input, { additional = false } = {}) {
+    const parsedContext = ContextSchema.parse(context);
+    const configuration = AndroidConfigurationSchema.parse(input);
+    return withResourceLock(parsedContext.workspace, async () => {
+      const { manifest } = await this.context(parsedContext);
+      const devices = manifest.resources.filter(
+        (entry) =>
+          entry.state !== "removed" &&
+          (entry.kind === "android-emulator" || entry.kind === "ios-simulator"),
+      );
+      const android = devices.filter(
+        (entry) => entry.kind === "android-emulator",
+      );
+      if (
+        android.some(
+          (entry) =>
+            entry.executionId === parsedContext.executionId &&
+            entry.state === "pending",
+        )
+      )
+        throw new Error(
+          "Reconcile pending Android allocation before creating or reusing an emulator",
+        );
+      if (additional !== true) {
+        let unavailable;
+        for (const entry of android) {
+          if (
+            entry.executionId !== parsedContext.executionId ||
+            entry.locator.deviceProfile !== configuration.deviceProfile ||
+            entry.locator.systemImage !== configuration.systemImage
+          )
+            continue;
+          try {
+            const status = await this.android.verify(entry, parsedContext);
+            verifyAndroidAvailability(status);
+            if (status.configured) {
+              const serial = await this.android.boot(entry, parsedContext, {
+                expectRunning: status.running,
+              });
+              return { ...entry.locator, serial, adb: localADB };
+            }
+          } catch (error) {
+            if (
+              error.code !== "DEVICE_BUSY" &&
+              error.code !== "DEVICE_UNAVAILABLE"
+            )
+              throw error;
+            unavailable ??= error;
+          }
+        }
+        if (unavailable) throw unavailable;
+        if (devices.length)
+          throw new Error(
+            "The task already has a recorded virtual device. Obtain approval before requesting --additional",
+          );
+      }
+      const provider = await this.android.identity();
+      await this.android.validateConfiguration(
+        configuration,
+        provider,
+        parsedContext,
+      );
+      const entry = this.reserveEntry(
+        parsedContext,
+        manifest,
+        "android-emulator",
+        provider,
+      );
+      entry.locator = {
+        name: androidName(manifest, configuration.deviceProfile, entry.id),
+        ...configuration,
+      };
+      await writeManifestUnlocked(parsedContext, manifest);
+      await this.android.create(entry, parsedContext);
+      entry.state = "present";
+      await writeManifestUnlocked(parsedContext, manifest);
+      const serial = await this.android.boot(entry, parsedContext);
+      return { ...entry.locator, serial, adb: localADB };
+    });
+  }
+
   async release(context) {
     await updateManifest(context, (manifest) => {
       const execution = manifest.executions.find(
         (item) => item.id === context.executionId,
       );
       if (!execution) throw new Error("Unknown execution");
+      if (
+        manifest.resources.some(
+          (entry) =>
+            entry.executionId === context.executionId &&
+            entry.kind === "android-emulator" &&
+            entry.state === "pending",
+        )
+      )
+        throw new Error("Reconcile pending Android allocation before release");
       execution.active = false;
     });
   }
 
   async reconcile(context) {
+    await withResourceLock(ContextSchema.parse(context).workspace, async () => {
+      const manifest = await readManifest(context);
+      if (!manifest)
+        throw new Error("Expected task resource record is missing");
+      const android = manifest.resources.filter(
+        (entry) =>
+          entry.executionId === context.executionId &&
+          entry.kind === "android-emulator" &&
+          entry.state === "pending",
+      );
+      if (!android.length) return;
+      await this.context(context);
+      for (const entry of android)
+        entry.state =
+          (await this.android.verify(entry, context)).state === "absent"
+            ? "removed"
+            : "present";
+      await writeManifestUnlocked(context, manifest);
+    });
     const manifest = await readManifest(context);
     if (!manifest) throw new Error("Expected task resource record is missing");
     for (const initial of manifest.resources) {
@@ -417,11 +567,9 @@ export class ResourceManager {
       JSON.stringify([
         entry.provider,
         entry.kind,
-        entry.kind === "volume"
-          ? entry.locator?.name
-          : entry.kind === "ios-simulator"
-            ? entry.locator?.udid.toLowerCase()
-            : entry.locator?.id,
+        entry.locator?.udid?.toLowerCase() ??
+          entry.locator?.name ??
+          entry.locator?.id,
       ]);
     const seen = new Map();
     for (const manifest of all)
@@ -464,7 +612,11 @@ export class ResourceManager {
                 ownershipLabels({ workspace }, manifest, entry),
                 selected,
               )
-            : await this.ios.verify(entry, { workspace });
+            : await this.provider(entry).verify(entry, {
+                workspace,
+                plan: manifest.plan,
+              });
+        if (entry.provider.type === "android") verifyAndroidShutdown(status);
         if (entry.state === "removed" && status.state === "present")
           throw new Error(
             "A removed resource reappeared; inspect replacement identity",
@@ -540,6 +692,7 @@ export class ResourceManager {
         "volume",
         "network",
         "ios-simulator",
+        "android-emulator",
         "image",
       ];
       try {
@@ -552,8 +705,11 @@ export class ResourceManager {
             const manifest = current.manifests.find(
               (item) => item.taskId === resource.taskId,
             );
-            const provider =
-              entry.provider.type === "docker" ? this.docker : this.ios;
+            const provider = this.provider(entry);
+            const providerContext = {
+              workspace: current.workspace,
+              plan: manifest.plan,
+            };
             const status =
               entry.provider.type === "docker"
                 ? await provider.verify(
@@ -569,15 +725,13 @@ export class ResourceManager {
                         .map((item) => item.entry.locator.id),
                     ),
                   )
-                : await provider.verify(entry, {
-                    workspace: current.workspace,
-                  });
+                : await provider.verify(entry, providerContext);
             if (status.state === "preserved")
               throw new Error(
                 "Resource use changed during deletion; stop and preview again",
               );
             if (status.state !== "absent")
-              await provider.remove(entry, { workspace: current.workspace });
+              await provider.remove(entry, providerContext);
             const after =
               entry.provider.type === "docker"
                 ? await this.docker.inspect(
@@ -587,11 +741,8 @@ export class ResourceManager {
                       : entry.locator.id,
                     entry.provider,
                   )
-                : (
-                    await this.ios.verify(entry, {
-                      workspace: current.workspace,
-                    })
-                  ).state !== "absent";
+                : (await provider.verify(entry, providerContext)).state !==
+                  "absent";
             if (after)
               throw new Error("Resource deletion postcondition failed");
             entry.state = "removed";

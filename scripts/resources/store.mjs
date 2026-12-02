@@ -118,7 +118,7 @@ async function validateSource(workspace, plan) {
   }
 }
 
-function artifactPath(workspace, plan) {
+export function artifactPath(workspace, plan) {
   return path.join(
     workspace,
     ".ai",

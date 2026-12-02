@@ -404,6 +404,12 @@ test("workflow cleanup treats contained symlinks as leaves and rejects linked bo
     /symlink paths or destinations[\s\S]+changed,[\s\S]+require a new `PROCEED_CLEAN_UP` or `CANCEL`/,
     /All removal methods, including recursive removal, must never follow\s+directory symlinks/,
     /unlink symlink entries themselves without trailing slashes or\s+target resolution/,
+    /was present in the original preview, is listed in `cleanupResult\.removed`, and was verified absent by the file-phase helper/,
+    /\.ai\/artifacts\/<plan-name>\/android-<entry-id>\/avd/,
+    /verify that exact directory is absent with `lstat`/,
+    /Subtract only that directory and its descendants from the confirmed filesystem and symlink inventories/,
+    /Keep the ownership proof and other siblings in the expected inventory/,
+    /Compare the entire fresh inventory to that expected result/,
   ])
     assert.match(cleanup, expectation);
   assert.doesNotMatch(

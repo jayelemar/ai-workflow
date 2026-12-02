@@ -2,10 +2,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, realpath, stat, writeFile } from "node:fs/promises";
+import {
+  glob,
+  mkdtemp,
+  mkdir,
+  readdir,
+  realpath,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { DockerProvider, ownershipLabels } from "./docker.mjs";
 import {
   prepareTrackedImage,
@@ -14,10 +22,12 @@ import {
   trackedCompose,
 } from "./fixtures.mjs";
 import { IOSProvider } from "./ios.mjs";
+import { AndroidProvider } from "./android.mjs";
 import { ResourceManager } from "./manager.mjs";
 import { disposeDockerAllocations } from "./disposal.mjs";
-import { ContextSchema } from "./schema.mjs";
+import { AndroidConfigurationSchema, ContextSchema } from "./schema.mjs";
 import { initExecution, readAllManifests, readManifest } from "./store.mjs";
+import { runCLI } from "./task-resources.mjs";
 
 const execute = promisify(execFile);
 const selectedPlan = ".ai/plans/selected-task.md";
@@ -31,7 +41,7 @@ function options(argv) {
   const result = {};
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
-    if (flag === "--docker" || flag === "--ios") {
+    if (["--docker", "--ios", "--android"].includes(flag)) {
       if (result.provider) throw new Error("Select exactly one provider");
       result.provider = flag.slice(2);
     } else if (flag === "--ports-only") {
@@ -41,20 +51,39 @@ function options(argv) {
       if (result.recoveryOnly)
         throw new Error("Duplicate recovery-only option");
       result.recoveryOnly = true;
-    } else if (["--fixture-id", "--device-type", "--runtime"].includes(flag)) {
+    } else if (
+      [
+        "--fixture-id",
+        "--device-type",
+        "--runtime",
+        "--device-profile",
+        "--system-image",
+      ].includes(flag)
+    ) {
       if (result[flag] || !argv[index + 1] || argv[index + 1].startsWith("--"))
         throw new Error(`Missing or duplicate ${flag}`);
       result[flag] = argv[++index];
     } else throw new Error("Unknown smoke argument; use --help");
   }
-  if (!result.provider) throw new Error("Select --docker or --ios");
+  if (!result.provider) throw new Error("Select --docker, --ios or --android");
   ContextSchema.shape.executionId.parse(result["--fixture-id"]);
   result["--fixture-id"] = result["--fixture-id"].toLowerCase();
   if (result.portsOnly && result.recoveryOnly)
     throw new Error("Select only one focused Docker smoke mode");
+  if (result.provider !== "docker" && (result.portsOnly || result.recoveryOnly))
+    throw new Error("Focused Docker checks require Docker");
+  if (
+    result.provider !== "android" &&
+    (result["--device-profile"] || result["--system-image"])
+  )
+    throw new Error("Android device arguments require --android");
+  if (result.provider === "android") {
+    AndroidConfigurationSchema.parse({
+      deviceProfile: result["--device-profile"],
+      systemImage: result["--system-image"],
+    });
+  }
   if (result.provider === "ios") {
-    if (result.portsOnly || result.recoveryOnly)
-      throw new Error("Focused Docker checks require Docker");
     if (
       !result["--device-type"]?.startsWith(
         "com.apple.CoreSimulator.SimDeviceType.",
@@ -65,7 +94,7 @@ function options(argv) {
     )
       throw new Error("iOS smoke requires the explicit approved model/runtime");
   } else if (result["--device-type"] || result["--runtime"])
-    throw new Error("Device arguments are only supported with --ios");
+    throw new Error("iOS device arguments require --ios");
   return result;
 }
 
@@ -971,6 +1000,176 @@ async function iosSmoke(fixture, configuration) {
   };
 }
 
+async function installedAndroidImages(sdkRoot) {
+  const packages = new Map();
+  const imagesRoot = path.join(sdkRoot, "system-images");
+  for await (const metadata of glob("android-*/*/*/package.xml", {
+    cwd: imagesRoot,
+  })) {
+    const relative = path.dirname(metadata);
+    const directory = path.join(imagesRoot, relative);
+    const files = (await readdir(directory))
+      .filter((file) => file.endsWith(".img"))
+      .sort();
+    const imageFiles = await Promise.all(
+      files.map(async (file) => [
+        file,
+        (await stat(path.join(directory, file))).size,
+      ]),
+    );
+    packages.set(
+      ["system-images", ...relative.split(path.sep)].join(";"),
+      imageFiles,
+    );
+  }
+  return packages;
+}
+
+async function androidSmoke(
+  { workspace, root, worktree, excluded },
+  configuration,
+) {
+  const android = new AndroidProvider();
+  const manager = new ResourceManager({ android });
+  const provider = await android.identity();
+  const existingAVDs = () =>
+    android.command(provider, "emulator", ["-list-avds"]);
+  const runningEmulators = async () => {
+    const serials = (await android.command(provider, "adb", ["devices"]))
+      .split(/\r?\n/)
+      .flatMap((line) => line.match(/^emulator-\d+(?=\s)/) ?? []);
+    // ADB can retain an offline transport after its emulator has exited.
+    // Compare running console identities rather than transport status.
+    const running = await Promise.all(
+      serials.map(async (serial) => {
+        const reply = await android
+          .command(provider, "adb", ["-s", serial, "emu", "avd", "name"])
+          .catch(() => "");
+        const [name, status] = reply.split(/\r?\n/);
+        return name && status === "OK" ? `${serial}\t${name}` : null;
+      }),
+    );
+    return running.filter(Boolean).sort();
+  };
+  const before = await existingAVDs();
+  const runningBefore = await runningEmulators();
+  const imagesBefore = await installedAndroidImages(provider.sdkRoot);
+  assert.ok(
+    imagesBefore.get(configuration["--system-image"])?.length,
+    "Android smoke requires the selected SDK image and its disk files",
+  );
+  assert.ok(
+    before,
+    "Android smoke requires an existing AVD to check preservation",
+  );
+  const args = [
+    "android-create",
+    "--device-profile",
+    configuration["--device-profile"],
+    "--system-image",
+    configuration["--system-image"],
+  ];
+  const create = async () => {
+    let result;
+    await runCLI(args, {
+      manager,
+      environment: { TASK_RESOURCES_CONTEXT: JSON.stringify(worktree) },
+      output: (value) => {
+        result = JSON.parse(value);
+      },
+    });
+    return result;
+  };
+  const locator = await create();
+  assert.match(locator.serial, /^emulator-\d+$/);
+  const { stdout: boot } = await execute(
+    "rtk",
+    [
+      "proxy",
+      path.join(provider.sdkRoot, "platform-tools/adb"),
+      "-H",
+      locator.adb.host,
+      "-P",
+      String(locator.adb.port),
+      "-s",
+      locator.serial,
+      "shell",
+      "getprop",
+      "sys.boot_completed",
+    ],
+    {
+      env: {
+        ...process.env,
+        ADB_SERVER_SOCKET: "tcp:127.0.0.1:1",
+        ANDROID_ADB_SERVER_ADDRESS: "127.0.0.1",
+        ANDROID_ADB_SERVER_PORT: "1",
+      },
+      timeout: 8000,
+    },
+  );
+  assert.equal(boot.trim(), "1");
+  assert.deepEqual(await create(), locator);
+  const record = await readManifest(worktree);
+  assert.equal(record.resources.length, 1);
+  assert.equal(record.resources[0].executionId, worktree.executionId);
+  const [{ id }] = record.resources;
+  for (const context of [root, worktree, excluded])
+    await manager.release(context);
+  const resumed = await manager.resumeExecution({
+    workspace,
+    plan: worktree.plan,
+    root: path.join(workspace, ".worktrees", "selected-task"),
+    resume: worktree.executionId,
+  });
+  assert.deepEqual(resumed, worktree);
+  assert.deepEqual(await create(), locator);
+  await manager.release(worktree);
+  const preview = await manager.inventory(workspace, [selectedPlan]);
+  assert.equal(preview.resources[0].serial, locator.serial);
+  assert.equal((await manager.cleanup(preview, "CANCEL")).cancelled, true);
+  assert.deepEqual(await manager.inventory(workspace, [selectedPlan]), preview);
+  assert.deepEqual(
+    (await manager.cleanup(preview, "PROCEED_CLEAN_UP")).removed,
+    [id],
+  );
+  assert.equal(
+    (await manager.inventory(workspace, [selectedPlan])).resources[0].state,
+    "absent",
+  );
+  if ((await existingAVDs()) !== before)
+    throw new Error("Existing Android AVD inventory changed during the smoke");
+  if (!isDeepStrictEqual(await runningEmulators(), runningBefore))
+    throw new Error(
+      "Running Android emulator inventory changed during the smoke",
+    );
+  if (
+    !isDeepStrictEqual(
+      await installedAndroidImages(provider.sdkRoot),
+      imagesBefore,
+    )
+  )
+    throw new Error(
+      "Installed Android SDK image inventory changed during the smoke",
+    );
+  return {
+    nativeIds: [{ kind: "android-emulator", ...locator }],
+    preserved: {
+      priorAVDs: before.split("\n").length,
+      sdkImages: [...imagesBefore.keys()].sort(),
+    },
+    checks: {
+      boot: true,
+      explicitADBEndpoint: true,
+      sameExecutionReuse: true,
+      resume: true,
+      cancel: true,
+      proceed: true,
+      selectedAbsent: true,
+      sdkImagesPreserved: true,
+    },
+  };
+}
+
 let fixture;
 let configuration;
 let composeRecovery;
@@ -982,6 +1181,7 @@ Docker: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --fixture-id UUI
 Docker port isolation: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --ports-only --fixture-id UUID
 Docker interrupted startup: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --recovery-only --fixture-id UUID
 iOS: rtk proxy node .ai/scripts/resources/smoke.mjs --ios --fixture-id UUID --device-type <installed-device-type> --runtime <installed-iOS-runtime>
+Android: rtk proxy node .ai/scripts/resources/smoke.mjs --android --fixture-id UUID --device-profile '<installed-device-profile>' --system-image '<installed-system-image>'
 Requires explicit execution approval. Creates only dedicated fixtures; never prunes.
 Evidence is retained in a temporary canonical workspace, including on failure.`);
   } else {
@@ -1002,7 +1202,9 @@ Evidence is retained in a temporary canonical workspace, including on failure.`)
           : configuration.portsOnly
             ? await dockerPortSmoke(fixture)
             : await dockerSmoke(fixture, configuration["--fixture-id"])
-        : await iosSmoke(fixture, configuration);
+        : configuration.provider === "ios"
+          ? await iosSmoke(fixture, configuration)
+          : await androidSmoke(fixture, configuration);
     if (
       configuration.provider === "docker" &&
       !configuration.portsOnly &&

@@ -4,8 +4,7 @@
 
 Make new workflow-created local resources recognizable by project, task/plan,
 and device model or service. Apply to ordinary tasks and saved-plan execution.
-Automatic naming covers the existing Docker and iOS creation helpers only;
-Android receives guidance, not a tracked creation provider.
+Automatic naming covers the Docker, iOS, and Android creation helpers.
 
 ## Rules
 
@@ -24,15 +23,18 @@ Android receives guidance, not a tracked creation provider.
   names, for example `ExampleApp · wardrobe-gallery · iPhone 16 Pro`. Derive
   the actual model from installed device metadata. Omit OS/runtime versions and
   testing roles from the label; record them in metadata and validation notes.
+  When the provider requires a machine identifier, follow its naming rule below.
   If the model cannot be established, report the missing evidence before creation.
 - For a duplicate device label, keep the first unsuffixed and use the lowest
   available ` (2)`, ` (3)`, and so on, checking inventory across runtimes.
   Different runtimes of the same model may therefore receive numbered labels.
   Never renumber existing devices when another instance disappears.
-- Use the same model-only convention for Android. When tooling cannot accept
-  the display form, use a provider-valid identifier such as
-  `exampleapp-wardrobe-gallery-pixel-9`. Preserve actual runtime information in
-  testing notes. This guidance does not authorize unsupported tracked allocation.
+- The tracked Android helper uses a lowercase identifier with the project,
+  plan, device profile, and allocation suffix, for example
+  `exampleapp-wardrobe-gallery-pixel-9-a1b2c3d4e5f6`. Apply the same segment
+  normalization as Docker. Outside tracked execution, use the project, task,
+  and model in the provider-valid identifier. Record the system image
+  separately from the identifier.
 - Docker-generated names use lowercase hyphen-separated project, plan, and
   resource description followed by an allocation suffix, for example
   `exampleapp-wardrobe-gallery-postgres-a1b2c3d4e5f6`. The helper uses the last

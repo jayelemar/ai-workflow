@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import timers from "node:timers/promises";
+import { AndroidProvider } from "./android.mjs";
 import { DockerProvider, ownershipLabels } from "./docker.mjs";
 import { trackedCompose } from "./compose.mjs";
 import { disposeDockerAllocations } from "./disposal.mjs";
@@ -198,6 +200,286 @@ async function fixture(t) {
   const manager = new ResourceManager({ docker, ios });
   return { workspace, plan, context, docker, ios, manager };
 }
+
+test("Android pending allocations require reconciliation and confirmed cleanup preserves excluded executions", async (t) => {
+  const f = await fixture(t);
+  const excludedPlan = ".ai/plans/excluded-task.md";
+  await put(f.workspace, excludedPlan, "# Excluded disposable task\n");
+  const other = await initExecution({
+    workspace: f.workspace,
+    plan: excludedPlan,
+  });
+  const provider = { type: "android", sdkRoot: f.workspace };
+  const configuration = {
+    deviceProfile: "pixel_7",
+    systemImage: "system-images;android-35;google_apis;arm64-v8a",
+  };
+  const avds = new Map();
+  let mountedWorkspace = true;
+  let interrupt = true;
+  let busy;
+  let unverified;
+  f.manager.android = {
+    identity: async () => provider,
+    validateConfiguration: async (_configuration, _provider, context) => {
+      assert.equal(context.workspace, f.workspace);
+      if (mountedWorkspace)
+        throw new Error("Android AVD storage crosses a mount boundary");
+    },
+    create: async (entry, context) => {
+      const pending = (await readManifest(context)).resources.find(
+        (item) => item.id === entry.id,
+      );
+      assert.equal(pending.state, "pending");
+      assert.equal(pending.locator.name, entry.locator.name);
+      avds.set(entry.id, !interrupt);
+      if (interrupt) throw new Error("interrupted Android allocation");
+    },
+    verify: async (entry) => {
+      if (busy === entry.id)
+        throw Object.assign(new Error("Android device is busy"), {
+          code: "DEVICE_BUSY",
+        });
+      if (unverified === entry.id)
+        return { state: "present", configured: true, running: true };
+      return avds.has(entry.id)
+        ? { state: "present", configured: avds.get(entry.id) }
+        : { state: "absent" };
+    },
+    boot: async () => "emulator-5554",
+    remove: async (entry) => {
+      avds.delete(entry.id);
+    },
+  };
+  const empty = await readManifest(f.context);
+  await assert.rejects(
+    f.manager.createAndroid(f.context, configuration),
+    /crosses a mount boundary/,
+  );
+  assert.deepEqual(await readManifest(f.context), empty);
+  mountedWorkspace = false;
+  await assert.rejects(
+    f.manager.createAndroid(f.context, configuration),
+    /interrupted Android/,
+  );
+  await assert.rejects(
+    f.manager.release(f.context),
+    /Reconcile pending Android/,
+  );
+  await assert.rejects(
+    f.manager.createAndroid(f.context, configuration),
+    /Reconcile pending Android/,
+  );
+  await f.manager.reconcile(f.context);
+  const reconciled = await readManifest(f.context);
+  assert.equal(reconciled.resources[0].state, "present");
+  interrupt = false;
+  await assert.rejects(
+    f.manager.createAndroid(f.context, configuration),
+    /already has a recorded virtual device/,
+  );
+  assert.deepEqual(await readManifest(f.context), reconciled);
+  const created = await f.manager.createAndroid(f.context, configuration, {
+    additional: true,
+  });
+  assert.deepEqual(
+    await f.manager.createAndroid(f.context, configuration),
+    created,
+  );
+  const initial = await readManifest(f.context);
+  const owned = initial.resources.find(
+    (entry) => entry.locator?.name === created.name,
+  );
+  busy = owned.id;
+  await assert.rejects(f.manager.createAndroid(f.context, configuration), {
+    code: "DEVICE_BUSY",
+  });
+  assert.deepEqual(await readManifest(f.context), initial);
+  const additional = await f.manager.createAndroid(f.context, configuration, {
+    additional: true,
+  });
+  assert.notEqual(additional.name, created.name);
+  assert.deepEqual(
+    await f.manager.createAndroid(f.context, configuration),
+    additional,
+  );
+  busy = undefined;
+  const excluded = await f.manager.createAndroid(other, configuration);
+  assert.notEqual(excluded.name, created.name);
+  const { entry: container } = await allocate(f);
+  await f.manager.release(f.context);
+  await f.manager.release(other);
+  unverified = owned.id;
+  await assert.rejects(
+    f.manager.inventory(f.workspace, [f.plan]),
+    /identity for safe shutdown/,
+  );
+  unverified = undefined;
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+  assert.equal(preview.resources.length, 4);
+  assert.equal((await f.manager.cleanup(preview, "CANCEL")).cancelled, true);
+  assert.equal(avds.size, 4);
+  unverified = owned.id;
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    /identity for safe shutdown/,
+  );
+  assert.equal(
+    (await readManifest(f.context)).resources.find(
+      (entry) => entry.id === container.id,
+    ).state,
+    "present",
+  );
+  assert.equal(f.docker.objects.size, 1);
+  unverified = undefined;
+  await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
+  const [excludedEntry] = (await readManifest(other)).resources;
+  assert.deepEqual([...avds.keys()], [excludedEntry.id]);
+});
+
+test("Android counts iOS across the task and still reuses a matching Android allocation", async (t) => {
+  const f = await fixture(t);
+  const iosContext = await initExecution({
+    workspace: f.workspace,
+    plan: f.plan,
+  });
+  await f.manager.createSimulator(iosContext, simulatorConfiguration);
+  const configuration = {
+    deviceProfile: "pixel_7",
+    systemImage: "system-images;android-35;google_apis;arm64-v8a",
+  };
+  const created = new Set();
+  f.manager.android = {
+    identity: async () => ({ type: "android", sdkRoot: f.workspace }),
+    validateConfiguration: async () => {},
+    create: async (entry) => {
+      created.add(entry.id);
+    },
+    verify: async (entry) => ({ configured: created.has(entry.id) }),
+    boot: async () => "emulator-5554",
+  };
+  const before = await readManifest(f.context);
+  await assert.rejects(
+    f.manager.createAndroid(f.context, configuration),
+    /recorded virtual device/,
+  );
+  assert.deepEqual(await readManifest(f.context), before);
+  const android = await f.manager.createAndroid(f.context, configuration, {
+    additional: true,
+  });
+  assert.deepEqual(
+    await f.manager.createAndroid(f.context, configuration),
+    android,
+  );
+  assert.equal(created.size, 1);
+});
+
+test("Android skips an unverified guest for reuse and rejects resume before activation", async (t) => {
+  const f = await fixture(t);
+  const configuration = {
+    deviceProfile: "pixel_7",
+    systemImage: "system-images;android-35;google_apis;arm64-v8a",
+  };
+  const sdk = { type: "android", sdkRoot: f.workspace };
+  const serials = new Map();
+  let unverified;
+  let exitsBeforeBoot;
+  let stallsDuringBoot;
+  let observedBeforeExit = false;
+  const android = new AndroidProvider({
+    start: () => assert.fail("An AVD observed running was relaunched"),
+  });
+  f.manager.android = Object.assign(android, {
+    identity: async () => sdk,
+    verifyIdentity: async (identity) => assert.deepEqual(identity, sdk),
+    validateConfiguration: async () => {},
+    create: async (entry) => {
+      serials.set(entry.id, `emulator-${5554 + serials.size * 2}`);
+    },
+    verify: async (entry) => {
+      if (entry.id === exitsBeforeBoot) {
+        if (observedBeforeExit)
+          return {
+            state: "present",
+            configured: true,
+            running: false,
+            booted: false,
+          };
+        observedBeforeExit = true;
+      }
+      return {
+        state: "present",
+        configured: true,
+        running: true,
+        booted: entry.id !== unverified && entry.id !== stallsDuringBoot,
+        serial: serials.get(entry.id),
+        transportId: "17",
+        shutdownVerified: entry.id !== unverified,
+      };
+    },
+    runtime: async (entry) => ({
+      running: true,
+      booted: false,
+      serial: serials.get(entry.id),
+      transportId: "17",
+      shutdownVerified: true,
+    }),
+  });
+  const first = await f.manager.createAndroid(f.context, configuration);
+  const second = await f.manager.createAndroid(f.context, configuration, {
+    additional: true,
+  });
+  const [firstId] = serials.keys();
+  assert.notEqual(first.serial, second.serial);
+  unverified = firstId;
+  assert.deepEqual(
+    await f.manager.createAndroid(f.context, configuration),
+    second,
+  );
+  unverified = undefined;
+  exitsBeforeBoot = firstId;
+  assert.deepEqual(
+    await f.manager.createAndroid(f.context, configuration),
+    second,
+  );
+  exitsBeforeBoot = undefined;
+
+  stallsDuringBoot = firstId;
+  android.bootTimeout = 1000;
+  let now = 0;
+  const clock = t.mock.method(performance, "now", () => now);
+  const wait = t.mock.method(timers, "setTimeout", async (milliseconds) => {
+    now += milliseconds;
+  });
+  try {
+    assert.deepEqual(
+      await f.manager.createAndroid(f.context, configuration),
+      second,
+    );
+  } finally {
+    wait.mock.restore();
+    clock.mock.restore();
+  }
+  stallsDuringBoot = undefined;
+
+  await f.manager.release(f.context);
+  const before = await readFile(artifact(f.context), "utf8");
+  const resume = {
+    workspace: f.workspace,
+    plan: f.plan,
+    resume: f.context.executionId,
+  };
+  unverified = firstId;
+  await assert.rejects(f.manager.resumeExecution(resume), {
+    code: "DEVICE_UNAVAILABLE",
+  });
+  assert.equal(await readFile(artifact(f.context), "utf8"), before);
+  assert.equal((await readManifest(f.context)).executions[0].active, false);
+  unverified = undefined;
+  assert.deepEqual(await f.manager.resumeExecution(resume), f.context);
+  assert.equal((await readManifest(f.context)).executions[0].active, true);
+});
+
 async function allocate(
   f,
   kind = "container",

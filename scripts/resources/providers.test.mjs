@@ -10,10 +10,357 @@ import {
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import test from "node:test";
+import timers from "node:timers/promises";
 import { DockerProvider, ownershipLabels } from "./docker.mjs";
 import { IOSProvider } from "./ios.mjs";
+import { AndroidProvider, mountPoints } from "./android.mjs";
+
+test("Android mount inventory recognizes Linux bind mounts and macOS mount paths with spaces", () => {
+  assert.deepEqual(
+    mountPoints(
+      "1 0 0:1 / / rw - ext4 /dev/example rw\n2 1 0:1 /shared /tmp/task\\040data rw - ext4 /dev/example rw",
+      "linux",
+    ),
+    ["/", "/tmp/task data"],
+  );
+  assert.deepEqual(
+    mountPoints(
+      "/dev/disk1 on / (apfs, local)\n/dev/disk2 on /tmp/task data (apfs, local)",
+      "darwin",
+    ),
+    ["/", "/tmp/task data"],
+  );
+  assert.throws(() => mountPoints("incomplete", "linux"), /incomplete/);
+});
+
+test("Android cleanup verifies the private AVD proof across serialization and refuses symlinked data", async (t) => {
+  const workspace = await realpath(
+    await mkdtemp(path.join(os.tmpdir(), "android-provider-test-")),
+  );
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const context = { workspace, plan: ".ai/plans/selected-task.md" };
+  const entry = {
+    id: randomUUID(),
+    provider: { type: "android", sdkRoot: workspace },
+    ownership: {
+      taskId: randomUUID(),
+      executionId: randomUUID(),
+      entryId: randomUUID(),
+    },
+    locator: {
+      name: "project-selected-task-10-1in-wxga-tablet",
+      deviceProfile: "10.1in WXGA (Tablet)",
+      systemImage: "system-images;android-35;google_apis;arm64-v8a",
+    },
+  };
+  entry.ownership.entryId = entry.id;
+  const artifact = path.join(workspace, ".ai/artifacts/selected-task");
+  await mkdir(artifact, { recursive: true });
+  const provider = new AndroidProvider({
+    run: async (_command, args, { env } = {}) => {
+      if (args[1] === "ps") return { stdout: "" };
+      const data = args.at(-1);
+      await mkdir(data);
+      await writeFile(
+        path.join(data, "config.ini"),
+        "image.sysdir.1=system-images/android-35/google_apis/arm64-v8a/\nhw.device.name=10.1in WXGA (Tablet)\n",
+      );
+      await writeFile(
+        path.join(env.ANDROID_AVD_HOME, `${entry.locator.name}.ini`),
+        `path=${data}\n`,
+      );
+      return { stdout: "" };
+    },
+  });
+  provider.identity = async () => entry.provider;
+  let mounts = ["/"];
+  provider.mountedPaths = async () => mounts;
+  mounts = mountPoints(
+    `1 0 0:1 / / rw - ext4 /dev/example rw\n2 1 0:1 /copy ${workspace.replaceAll(" ", "\\040")} rw - ext4 /dev/example rw`,
+    "linux",
+  );
+  const { name, ...configuration } = entry.locator;
+  await assert.rejects(
+    provider.validateConfiguration(configuration, entry.provider, context),
+    /crosses a mount boundary/,
+  );
+  await assert.rejects(
+    provider.create(entry, context),
+    /crosses a mount boundary/,
+  );
+  await assert.rejects(stat(path.join(artifact, `android-${entry.id}`)), {
+    code: "ENOENT",
+  });
+  mounts = ["/"];
+  await provider.create(entry, context);
+  entry.locator = { ...configuration, name };
+  assert.equal((await provider.verify(entry, context)).state, "present");
+  const ownerPath = path.join(
+    artifact,
+    `android-${entry.id}`,
+    "android-owner.json",
+  );
+  const ownerContents = await readFile(ownerPath, "utf8");
+  const home = path.join(artifact, `android-${entry.id}`, "avd");
+  for (const mounted of [
+    workspace,
+    path.join(workspace, ".ai"),
+    path.dirname(artifact),
+    artifact,
+    home,
+    path.join(home, "nested", "bind"),
+  ]) {
+    mounts = ["/", mounted];
+    await assert.rejects(
+      provider.remove(entry, context),
+      /crosses a mount boundary/,
+    );
+    assert.ok((await stat(home)).isDirectory());
+  }
+  mounts = ["/", path.join(artifact, "unrelated-resource")];
+  await writeFile(ownerPath, "{}");
+  await assert.rejects(provider.remove(entry, context), /ownership proof/);
+  await writeFile(ownerPath, ownerContents);
+  const unrelated = path.join(workspace, "unrelated-avd");
+  await mkdir(unrelated);
+  const nestedLink = path.join(home, "external-link");
+  await symlink(unrelated, nestedLink);
+  await provider.remove(entry, context);
+  assert.equal((await provider.verify(entry, context)).state, "absent");
+  await assert.rejects(stat(nestedLink), { code: "ENOENT" });
+  assert.ok((await stat(unrelated)).isDirectory());
+  await symlink(unrelated, home);
+  await assert.rejects(
+    provider.remove(entry, context),
+    /Unsafe Android resource directory/,
+  );
+  assert.ok((await stat(unrelated)).isDirectory());
+});
+
+test("Android blocks implicitly targeted test clients and verifies the guest before shutdown", async () => {
+  const data = "/tmp/android-owned/fixture.avd";
+  const entry = {
+    id: randomUUID(),
+    locator: {
+      name: "fixture",
+      deviceProfile: "pixel_7",
+      systemImage: "system-images;android-35;google_apis;arm64-v8a",
+    },
+    provider: { type: "android", sdkRoot: "/tmp/sdk" },
+  };
+  const emulator = `/tmp/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd fixture -datadir ${data}`;
+  let client = "";
+  let connected = "device";
+  let transport = " transport_id:42";
+  let adbUnavailable = false;
+  let guest = "verified\n1";
+  const provider = new AndroidProvider({
+    run: async (_command, args) => {
+      assert.equal(args[1], "ps");
+      return { stdout: `${emulator}\n${client}` };
+    },
+  });
+  provider.command = async (_identity, tool, args) => {
+    assert.equal(tool, "adb");
+    if (args[0] === "devices") {
+      if (adbUnavailable) throw new Error("ADB inventory failed");
+      return `List of devices attached\nemulator-5554\t${connected}${transport}`;
+    }
+    if (args[2] === "emu") return "fixture\nOK";
+    assert.match(args[3], /dumpsys -t 4 activity processes/);
+    return guest;
+  };
+  for (const command of [
+    "adb shell am instrument -w com.example.test",
+    "adb exec-out am instrument -w com.example.test",
+    "adb exec-in am instrument -w com.example.test",
+    "adb -H cloud-shell.example -s emulator-5556 -t 3 shell am instrument -w com.example.test",
+    "adb -s emulator-5556 -t3 exec-out am instrument -w com.example.test",
+    "adb -s emulator-5556 -semulator-5554 shell am instrument -w com.example.test",
+    "/tmp/sdk/platform-tools/adb -H localhost -P 5037 shell cmd activity instrument -w com.example.test",
+    "env ANDROID_SERIAL=emulator-5554 adb shell am instrument -w com.example.test",
+    "/tmp/sdk/platform-tools/adb -s emulator-5554 shell am instrument -w com.example.test",
+    "maestro test flow.yaml",
+  ]) {
+    client = command;
+    await assert.rejects(provider.runtime(entry, { data }), {
+      code: "DEVICE_BUSY",
+    });
+  }
+  client = "adb -s emulator-5556 shell am instrument -w com.example.test";
+  assert.deepEqual(await provider.runtime(entry, { data }), {
+    booted: true,
+    running: true,
+    serial: "emulator-5554",
+    transportId: "42",
+    shutdownVerified: true,
+  });
+  client = "java org.gradle.wrapper.GradleWrapperMain connectedAndroidTest";
+  guest = "busy";
+  await assert.rejects(provider.runtime(entry, { data }), {
+    code: "DEVICE_BUSY",
+  });
+  connected = "offline";
+  assert.equal(
+    (await provider.runtime(entry, { data })).shutdownVerified,
+    false,
+  );
+  connected = "device";
+  guest = "verified\n1";
+  transport = "";
+  assert.equal(
+    (await provider.runtime(entry, { data })).shutdownVerified,
+    false,
+  );
+  transport = " transport_id:42";
+  guest = "";
+  assert.equal(
+    (await provider.runtime(entry, { data })).shutdownVerified,
+    false,
+  );
+  adbUnavailable = true;
+  assert.deepEqual(await provider.runtime(entry, { data }), {
+    booted: false,
+    running: true,
+  });
+  provider.verify = async () => ({
+    configured: true,
+    running: true,
+    serial: "emulator-5554",
+    transportId: "42",
+    shutdownVerified: false,
+  });
+  await assert.rejects(
+    provider.boot(entry, {
+      workspace: "/tmp",
+      plan: ".ai/plans/sample-task.md",
+    }),
+    { code: "DEVICE_UNAVAILABLE" },
+  );
+  provider.verify = async () => ({
+    configured: true,
+    booted: false,
+    running: true,
+    serial: "emulator-5554",
+    transportId: "42",
+    shutdownVerified: true,
+  });
+  provider.runtime = async () => ({ booted: false, running: false });
+  provider.bootTimeout = 250;
+  await assert.rejects(
+    provider.boot(entry, {
+      workspace: "/tmp",
+      plan: ".ai/plans/sample-task.md",
+    }),
+    { code: "DEVICE_UNAVAILABLE" },
+  );
+  provider.verify = async () => ({
+    state: "present",
+    running: true,
+    serial: "emulator-5554",
+    transportId: "42",
+    shutdownVerified: true,
+  });
+  provider.command = async (_identity, tool, args) => {
+    assert.equal(tool, "adb");
+    assert.deepEqual(args.slice(0, 3), ["-t", "42", "shell"]);
+    assert.match(args[3], /dumpsys[\s\S]+echo busy; exit 0[\s\S]+reboot -p/);
+    return "busy";
+  };
+  await assert.rejects(
+    provider.remove(entry, {
+      workspace: "/tmp",
+      plan: ".ai/plans/sample-task.md",
+    }),
+    { code: "DEVICE_BUSY" },
+  );
+});
+
+test("Android cold boot waits through absent and unverified startup polls", async (t) => {
+  const entry = {
+    id: randomUUID(),
+    provider: { type: "android", sdkRoot: "/tmp/sdk" },
+    locator: {
+      name: "fixture",
+      deviceProfile: "pixel_7",
+      systemImage: "system-images;android-35;google_apis;arm64-v8a",
+    },
+  };
+  const polls = [
+    { booted: false, running: false },
+    { booted: false, running: true },
+    {
+      booted: true,
+      running: true,
+      serial: "emulator-5554",
+      transportId: "42",
+      shutdownVerified: true,
+    },
+  ].values();
+  const provider = new AndroidProvider({ start: () => () => false });
+  provider.verify = async () => ({
+    configured: true,
+    booted: false,
+    running: false,
+  });
+  provider.runtime = async () => {
+    const { value, done } = polls.next();
+    assert.equal(done, false, "Unexpected extra boot poll");
+    return value;
+  };
+  t.mock.method(timers, "setTimeout", async () => {});
+  assert.equal(
+    await provider.boot(entry, {
+      workspace: "/tmp",
+      plan: ".ai/plans/sample-task.md",
+    }),
+    "emulator-5554",
+  );
+});
+
+test("Android cold launch retains the original timeout error", async (t) => {
+  const entry = {
+    id: randomUUID(),
+    provider: { type: "android", sdkRoot: "/tmp/sdk" },
+    locator: {
+      name: "fixture",
+      deviceProfile: "pixel_7",
+      systemImage: "system-images;android-35;google_apis;arm64-v8a",
+    },
+  };
+  const start = t.mock.fn(() => () => false);
+  const provider = new AndroidProvider({ start, bootTimeout: 1000 });
+  provider.verify = async () => ({
+    configured: true,
+    booted: false,
+    running: false,
+  });
+  provider.runtime = async () => ({ booted: false, running: true });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(timers, "setTimeout", async (milliseconds) => {
+    now += milliseconds;
+  });
+
+  await assert.rejects(
+    provider.boot(entry, {
+      workspace: "/tmp",
+      plan: ".ai/plans/sample-task.md",
+    }),
+    (error) => {
+      assert.equal(
+        error.message,
+        "Android emulator boot timed out; AVD ownership was retained",
+      );
+      assert.equal(error.code, undefined);
+      return true;
+    },
+  );
+  assert.equal(start.mock.callCount(), 1);
+});
 
 test("Docker argument credentials bypass command-history recorders", async (t) => {
   const directory = await realpath(
