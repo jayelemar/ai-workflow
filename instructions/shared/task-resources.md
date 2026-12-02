@@ -7,8 +7,8 @@ checkout or native worktrees. Use the original workspace's
 `.ai/scripts/resources/task-resources.mjs` helper; one canonical
 `<source-workspace>/.ai/artifacts/<plan-name>/resources.json` covers all of a
 plan's executions. This record grants no authority to adopt existing resources.
-Version 1 supports local Docker and iOS Simulator. Android and other providers
-are unsupported: report the limitation and stop that allocation explicitly.
+Version 1 supports local Docker, iOS Simulator, and Android Emulator. Report
+unsupported providers and stop before allocating through them.
 Compose services delegated through `services.*.provider` are also unsupported,
 even when a provider plugin is installed; reject them before any allocation.
 
@@ -44,6 +44,8 @@ even when a provider plugin is installed; reject them before any allocation.
   execution UUID. Use `--resume '<execution-UUID>'` only for an explicitly resumed
   execution after ownership and availability checks. Do not initialize during
   planning, worktree-only setup, or tasks requiring no resources.
+  A running Android emulator with unverified guest availability leaves its
+  execution inactive when resume is attempted.
 
 - Capture init's JSON and supply that exact JSON as `TASK_RESOURCES_CONTEXT` in
   every resource-creating child's environment, including test runners, smoke
@@ -54,7 +56,8 @@ even when a provider plugin is installed; reject them before any allocation.
   it does not instrument tools that create resources internally.
 - Run the original helper even from task-local execution. Do not create, copy,
   hand-edit, or fall back to a worktree-local resource manifest. The narrow source
-  write exception covers only the canonical resource artifact, its temporary
+  write exception covers only the canonical resource artifact (including
+  helper-owned Android data beneath it), its temporary
   source-workspace coordination lock, and the helper's source-plan marker
   `<!-- task-resources: UUID -->`. It permits no application or workflow source
   edits. Stop before allocation if those writes are unavailable.
@@ -115,15 +118,32 @@ even when a provider plugin is installed; reject them before any allocation.
   this workflow. Existing unrecorded resources require separate explicit cleanup.
 
 - Before creating or using devices, follow
-  [Mobile Virtual Devices](../mobile/virtual-devices.md). Inventory first; reuse
-  only a verified available device recorded to the same task and execution,
-  otherwise create the minimum dedicated instances. Keep stable-ID targeting,
-  existing names, and unrelated devices unchanged. New devices use the
-  [Resource Naming](resource-naming.md) convention with runtime metadata retained.
-  Newly created iOS devices receive a small ownership proof inside their own data
-  directory. Cleanup requires that proof to match the central record; an existing
-  device cannot become task-owned merely by listing its UDID in JSON. Never plant
-  ownership metadata on an existing personal or other-task device.
+  [Mobile Virtual Devices](../mobile/virtual-devices.md). New iOS devices receive
+  ownership proof inside their data directory. The Android helper reserves an
+  AVD name and records its ownership before calling the installed Android SDK
+  tools. It keeps that AVD's data in a private directory under the canonical
+  task artifact. Never plant ownership metadata on an existing device.
+- Android setup uses macOS or Linux and requires Android SDK Command-Line Tools,
+  Emulator, Platform-Tools, and the selected system image. The helper resolves the SDK from
+  `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or the platform's default SDK path.
+  The original helper's `android-create` returns the AVD name, selected profile
+  and image, and the local ADB endpoint and serial after the headless emulator
+  boots. Pass the returned `adb.host`, `adb.port`, and `serial` to target that
+  boot even if the environment points to another server.
+
+  ```bash
+  rtk proxy adb -H '<adb.host>' -P '<adb.port>' -s '<serial>' shell getprop sys.boot_completed
+  ```
+
+  The command holds the source resource lock during provisioning and boot
+  to prevent concurrent changes to ownership. Active instrumentation in the
+  selected guest blocks reuse and shutdown. A task with an existing recorded
+  iOS or Android device cannot provision another Android emulator automatically.
+  Reuse skips running Android emulators with unverified guest availability
+  and checks other matching owned devices. Pass
+  `--additional` to request a new instance only after the user approves the
+  expanded device list under [Mobile Virtual Devices](../mobile/virtual-devices.md#rules).
+
 - After every agent and test using an execution has stopped, pass its context to
   the original helper's `release` command. Release marks the execution inactive;
   it neither deletes resources nor discards evidence. Do not release an execution
@@ -138,6 +158,11 @@ even when a provider plugin is installed; reject them before any allocation.
   ownership labels. An unresolved simulator creation
   without its returned UDID cannot be identified by name: retain the pending
   entry and stop for corroborated identification.
+- Android reconciliation checks the reserved AVD's private directory and proof.
+  It records owned data (including partial creation) for confirmed cleanup, or
+  records absence when no owned data or live instance remains. A missing or
+  mismatched proof for an existing directory blocks reconciliation. A boot
+  failure retains registered AVD data for safe retry or confirmed cleanup.
 - Image builds reserve their expected tags before creation. Reconciliation keeps
   that original evidence; additional tags indicate sharing and preserve the
   image. An interrupted image without its original tag evidence requires
@@ -181,8 +206,12 @@ even when a provider plugin is installed; reject them before any allocation.
   or its JSON artifact. Stop on partial failure and keep the plan, artifact, and
   remaining control context for an exact-ID retry. Preserve shared images and
   report why they remain; retain their ownership evidence.
-- Never prune global Docker state, build cache, runtimes, or device sets. Never
-  follow bind mounts or delete their host targets. Main-checkout execution roots,
+- Never prune global Docker state, build cache, runtimes, Android SDK images,
+  or device sets. Never follow bind mounts or delete their host targets.
+  Android provisioning and cleanup refuse mounts at the canonical source
+  workspace and along the private AVD path. Cleanup blocks confirmation if a
+  running emulator's shutdown identity is unverified.
+  Main-checkout execution roots,
   primary repositories, branches, personal devices, and unselected resources
   always survive selected-task cleanup.
 

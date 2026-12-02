@@ -15,6 +15,7 @@ const usage = `Task-owned local resources (new recorded resources only)
   init --workspace <original-workspace> --plan .ai/plans/<name>.md --root <execution-root> [--project-name <label>] [--resume <execution-UUID>]
   release | reconcile                          # use TASK_RESOURCES_CONTEXT
   ios-create --device-type <identifier> --runtime <identifier>
+  android-create --device-profile '<identifier>' --system-image '<SDK-package>' [--additional]
   docker-create                              # container configuration JSON on stdin
   docker-network                             # create a private execution network
   compose-up --directory <execution-directory> [--file <configuration> ...]
@@ -27,11 +28,17 @@ Release only after all agents/tests using the execution stop.
 Cleanup removes resources only: keep plans/worktrees until their separate
 confirmed file-cleanup phase succeeds. No resource manifest is auto-deleted.`;
 
-function options(args, allowed) {
+function options(args, allowed, switches = []) {
   const parsed = {};
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index];
-    const value = args[index + 1];
+  for (let index = 0; index < args.length;) {
+    const key = args[index++];
+    if (switches.includes(key)) {
+      if (Object.hasOwn(parsed, key.slice(2)))
+        throw new Error("Repeated task-resource argument");
+      parsed[key.slice(2)] = true;
+      continue;
+    }
+    const value = args[index++];
     if (!allowed.includes(key) || !value || value.startsWith("--"))
       throw new Error("Unknown, repeated or missing task-resource argument");
     if (key === "--plan") (parsed.plan ??= []).push(PlanSchema.parse(value));
@@ -45,8 +52,8 @@ function options(args, allowed) {
   return parsed;
 }
 
-function requireContext() {
-  const context = environmentContext();
+function requireContext(environment) {
+  const context = environmentContext(environment);
   if (!context)
     throw new Error(
       "TASK_RESOURCES_CONTEXT is required before creating or changing task resources",
@@ -80,6 +87,7 @@ export async function runCLI(
     manager = new ResourceManager(),
     input = process.stdin,
     output = console.log,
+    environment = process.env,
     createContainer = startDockerContainer,
     createNetwork = startDockerNetwork,
     prepareCompose = trackedCompose,
@@ -122,7 +130,7 @@ export async function runCLI(
   }
   if (command === "release" || command === "reconcile") {
     options(rest, []);
-    await manager[command](requireContext());
+    await manager[command](requireContext(environment));
     output(`${command} completed; resource evidence retained`);
     return;
   }
@@ -134,10 +142,34 @@ export async function runCLI(
       );
     output(
       JSON.stringify(
-        await manager.createSimulator(requireContext(), {
+        await manager.createSimulator(requireContext(environment), {
           deviceType: flags["device-type"],
           runtime: flags.runtime,
         }),
+      ),
+    );
+    return;
+  }
+  if (command === "android-create") {
+    const flags = options(
+      rest,
+      ["--device-profile", "--system-image"],
+      ["--additional"],
+    );
+    if (!flags["device-profile"] || !flags["system-image"])
+      throw new Error(
+        "Explicit installed device profile and Android system image are required",
+      );
+    output(
+      JSON.stringify(
+        await manager.createAndroid(
+          requireContext(environment),
+          {
+            deviceProfile: flags["device-profile"],
+            systemImage: flags["system-image"],
+          },
+          { additional: flags.additional === true },
+        ),
       ),
     );
     return;
@@ -146,7 +178,7 @@ export async function runCLI(
     const flags = options(rest, ["--directory", "--file"]);
     if (!flags.directory)
       throw new Error("Compose needs an execution directory");
-    const context = requireContext();
+    const context = requireContext(environment);
     const { execution } = await manager.context(context);
     const directory = path.resolve(flags.directory);
     const files = await resolveComposeFiles(directory, flags.file, execution);
@@ -169,7 +201,7 @@ export async function runCLI(
   }
   if (command === "docker-create") {
     options(rest, []);
-    const context = requireContext();
+    const context = requireContext(environment);
     const configuration = await stdinJSON(input);
     const container = await createContainer(configuration, {
       manager,
@@ -196,7 +228,7 @@ export async function runCLI(
   }
   if (command === "docker-network") {
     options(rest, []);
-    const context = requireContext();
+    const context = requireContext(environment);
     const network = await createNetwork({ manager, getContext: () => context });
     output(JSON.stringify({ id: network.getId(), name: network.getName() }));
     return;

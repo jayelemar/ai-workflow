@@ -3,7 +3,7 @@
 Permanently remove task-owned local resources, worktrees, and records only for
 explicitly selected source plans after confirmation of one complete deletion
 inventory. Resource scope is new recorded local Docker resources and dedicated
-iOS Simulator devices; never adopt unrecorded resources.
+iOS simulators and Android emulators; never adopt unrecorded resources.
 
 ## Select
 
@@ -127,9 +127,11 @@ confirmation if containment, symlink safety, repository identity, or
 branch-storage ownership is unproven. Never dispose of a standalone primary
 repository as a task worktree.
 
-Before confirmation, resource inspection must establish the original local
-Docker daemon and simulator device set, exact resource IDs/creation evidence,
-all selected executions inactive, and no conflicting use. Active execution,
+Before confirmation, resource inspection must establish each original provider
+identity (Docker daemon, iOS simulator device set, or Android SDK), exact resource
+IDs and creation evidence, inactive selected executions, and no conflicting use.
+For Android, verify private AVD storage and ownership and corroborate the
+shutdown identity of every running selected emulator. Active execution,
 unresolved allocation, malformed or expected-but-missing record, unsafe path,
 changed provider identity, or unavailable provider stops cleanup and preserves
 plans/evidence. Never infer absence from missing tooling. A source-plan
@@ -141,8 +143,8 @@ Show every selected execution/root and resource, current use, permanent volume
 and device data loss, and available size estimates as estimates. Disclose shared
 images preserved by the helper and why; do not promise Docker VM disk shrinkage
 or sum shared layers as freed space. Running selected services may be stopped
-only after active agent/test use has been ruled out. Unsupported providers,
-including Android, block their resource deletion explicitly.
+only after active agent/test use has been ruled out. Unsupported providers
+block their resource deletion explicitly.
 
 Show selected source plans, present/absent task roots, every registered worktree,
 primary repository and retained branch, plan-owned records, modified/untracked
@@ -200,10 +202,10 @@ remaining task-root and record removal alike.
    same preview under the source-workspace lock immediately before mutation;
    changed evidence requires a fresh complete preview and confirmation.
 2. The helper removes selected containers/services, exclusively owned volumes
-   and networks, dedicated iOS devices through native tooling, then eligible
+   and networks, dedicated iOS and Android virtual devices, then eligible
    task images. It never removes worktrees or records. Never follow bind mounts,
    delete their host targets, prune global resources/build cache, or remove
-   shared/base images or simulator runtimes. On any resource failure, stop and
+   shared/base images, simulator runtimes, or Android SDK images. On any resource failure, stop and
    retain source plans, artifacts, and remaining worktrees/control context.
    Report completed removals and exact blockers. A preserved shared tracked
    image is partial cleanup: retain its source plan and artifact as ownership
@@ -223,9 +225,19 @@ remaining task-root and record removal alike.
 
    Still inside the callback, repeat scope-command/exclusion validation and the full
    filesystem, source-content, symlink, Git status/registration/branch, ownership
-   and record-inventory checks. Only the verified helper-owned resource JSON
-   transitions may differ from the confirmed inventory. Any other change requires
-   a fresh complete preview and confirmation before another attempt.
+   and record-inventory checks. Permit the verified helper-owned resource JSON
+   transitions and the expected loss of Android AVD data only. For each Android
+   resource that was present in the original preview, is listed in
+   `cleanupResult.removed`, and was verified absent by the file-phase helper,
+   derive the exact source-owned
+   `.ai/artifacts/<plan-name>/android-<entry-id>/avd` directory from its
+   confirmed plan and entry ID. Check containment and ancestors without
+   following symlinks, and verify that exact directory is absent with `lstat`.
+   Subtract only that directory and its descendants from the confirmed
+   filesystem and symlink inventories. Keep the ownership proof and other
+   siblings in the expected inventory. Compare the entire fresh inventory to
+   that expected result. Anything new, changed or reappearing, including under
+   a removed directory, requires a fresh complete preview and confirmation.
 
    Hold this one lock throughout steps 4–8, including all plan/artifact removal
    and final checks; release it only when the callback finishes or fails. Do not

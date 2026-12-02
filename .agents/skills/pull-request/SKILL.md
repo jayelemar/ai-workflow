@@ -1,12 +1,12 @@
 ---
 name: pull-request
-description: Prepare a GitHub pull request from the complete branch diff. Use when the user asks to draft, prepare, or create a PR; require explicit approval of the exact preview before publication.
+description: Prepare a GitHub pull request from the complete branch diff. Use when the user asks to draft, prepare, or create a PR; publish when explicitly authorized or after approval of the exact preview.
 ---
 
 # Pull Request
 
 Prepare and create one GitHub pull request from the task's current sub-branch
-into its parent branch, after approval of the complete preview.
+into its parent branch after explicit publication authorization.
 
 Read before acting:
 
@@ -46,8 +46,13 @@ Before drafting or mutating anything:
 5. Verify the parent branch exists in the destination repository. If unavailable,
    report the problem and ask for a correction; do not create or substitute it.
 
+Use the configured GitHub integration for remote checks and PR actions. Follow
+[GitHub Access](../../../instructions/shared/delivery-hygiene.md#github-access)
+to verify its identity and access to the destination.
+
 Resolving missing information does not approve publication. Confirm the resolved
-project and branch direction once, with the complete preview below.
+project and branch direction once, with the complete preview below when one is
+required.
 
 ## Inspect First
 
@@ -110,6 +115,18 @@ Sensitive change example: “Require transcript session ownership.” Notes: req
 staging expiry check is blocked by unavailable staging; acceptance remains
 outstanding. Revert if valid owners are rejected, retaining server access controls.
 
+## Publication Authorization
+
+An explicit user request in the current task to push the branch and create the
+pull request authorizes publication once the repository, head, base, and
+complete diff have been verified. Do not ask for a second approval solely to
+repeat an exact preview.
+
+When the user asks only to draft or prepare a PR, has not requested a push or
+PR creation, or has not supplied a resolvable base, use the preview below and
+wait for approval. Missing account access, an ambiguous destination, an
+existing PR, or a changed branch state still stops publication for resolution.
+
 ## Proposal Before Mutation
 
 Use this compact preview with the exact proposed title and description:
@@ -146,18 +163,17 @@ Use this compact preview with the exact proposed title and description:
 - Keep any required approval-rule explanation short and separate after the
   question.
 
-Wait for explicit approval before pushing or creating the pull request. Approval
-covers only the displayed push and PR creation; the initial invocation is not
-authorization to publish. Do not require a separate branch-only approval before
-this preview.
+Show this preview and wait for explicit approval unless the current task already
+contains explicit authorization to push and create this exact PR. Do not require
+a separate branch-only approval before this preview.
 
 ## Create
 
-After approval:
+After publication authorization:
 
 1. Recheck the local repository root, GitHub destination, push destination,
    current sub-branch, parent branch, `HEAD`, working-tree status, and existing
-   pull requests. If an approved repository, destination, branch, or commit
+   pull requests. If the resolved repository, destination, branch, or commit
    changed materially, stop and obtain approval of a revised full preview.
    If a pull request now exists, report its URL and stop without a duplicate.
 2. Push the current sub-branch normally to the approved remote and branch when

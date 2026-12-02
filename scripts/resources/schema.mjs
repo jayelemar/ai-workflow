@@ -59,6 +59,19 @@ const ios = z.strictObject({
   type: z.literal("ios"),
   deviceSet: AbsolutePathSchema,
 });
+const android = z.strictObject({
+  type: z.literal("android"),
+  sdkRoot: AbsolutePathSchema,
+});
+export const AndroidConfigurationSchema = z.strictObject({
+  deviceProfile: text.regex(/^[a-zA-Z0-9][a-zA-Z0-9_. ()-]*$/),
+  systemImage: text.regex(
+    /^system-images;android-[a-zA-Z0-9_.-]+;[a-zA-Z0-9_-]+;[a-zA-Z0-9_-]+$/,
+  ),
+});
+export const AndroidLocatorSchema = AndroidConfigurationSchema.extend({
+  name: safeName.regex(/^[a-z0-9-]+$/),
+});
 const fullId = z.string().regex(/^[a-f0-9]{64}$/);
 const created = z.iso.datetime({ offset: true }).max(64);
 const base = {
@@ -104,7 +117,7 @@ const resource = (kind, provider, locator) =>
       kind: z.literal(kind),
       provider,
       locator: locator.nullable(),
-      ...(kind !== "ios-simulator"
+      ...(kind !== "ios-simulator" && kind !== "android-emulator"
         ? { compose: ComposeProvenanceSchema.optional() }
         : {}),
       ...(kind === "image"
@@ -148,21 +161,21 @@ const ResourceSchema = z.discriminatedUnion("kind", [
     ios,
     z.strictObject({ udid: uuid, deviceType: text, runtime: text, name: text }),
   ),
+  resource("android-emulator", android, AndroidLocatorSchema),
 ]);
 
 function locatorIdentity(resource) {
   if (!resource.locator) return null;
-  const provider =
-    resource.provider.type === "docker"
-      ? `${resource.provider.endpoint}\0${resource.provider.daemonId}`
-      : resource.provider.deviceSet;
+  const { provider } = resource;
+  const providerId =
+    provider.type === "docker"
+      ? `${provider.endpoint}\0${provider.daemonId}`
+      : (provider.deviceSet ?? provider.sdkRoot);
   const locator =
-    resource.kind === "ios-simulator"
-      ? resource.locator.udid.toLowerCase()
-      : resource.kind === "volume"
-        ? resource.locator.name
-        : resource.locator.id;
-  return `${provider}\0${resource.kind}\0${locator}`;
+    resource.locator.udid?.toLowerCase() ??
+    resource.locator.name ??
+    resource.locator.id;
+  return `${providerId}\0${resource.kind}\0${locator}`;
 }
 
 export const ManifestSchema = z

@@ -33,22 +33,21 @@ installation filesystem, Git, or workflow-stage logic.
 The utility preserves readable regular root `AGENTS.md` bytes and tracking
 state, and installs these project-local outputs:
 
-| Output                                      | Behavior                                                                                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.override.md`                        | Routes root guidance first when present, then `.ai/AGENTS.md` and `instructions/index.md`; also covers root guidance added later |
-| `.agents/skills/brainstorm`                 | Relative link to `../../.ai/.agents/skills/brainstorm`                                                                           |
-| `.agents/skills/create-plan`                | Relative link to `../../.ai/.agents/skills/create-plan`                                                                          |
-| `.agents/skills/worktree-setup`             | Relative link to `../../.ai/.agents/skills/worktree-setup`                                                                       |
-| `.agents/skills/git-commit`                 | Relative link to `../../.ai/.agents/skills/git-commit`                                                                           |
-| `.agents/skills/pull-request`               | Relative link to `../../.ai/.agents/skills/pull-request`                                                                         |
-| `.agents/skills/show-summary`               | Relative link to `../../.ai/.agents/skills/show-summary`                                                                         |
-| `.agents/skills/manual-qa-checklist`        | Relative link to `../../.ai/.agents/skills/manual-qa-checklist`                                                                  |
-| `.agents/skills/cleanup-worktree`           | Relative link to `../../.ai/.agents/skills/cleanup-worktree`                                                                     |
-| `.agents/skills/session-prune`              | Relative link to `../../.ai/.agents/skills/session-prune`                                                                        |
-| `.agents/skills/teacher`                    | Relative link to `../../.ai/.agents/skills/teacher`                                                                              |
-| `.agents/skills/setup-local-codex`          | Relative link to `../../.ai/.agents/skills/setup-local-codex`                                                                    |
-| `.codex/config.toml`                        | Byte-exact snapshot of `.ai/.codex/config.toml`, currently the only canonical config content                                     |
-| `instructions/local/github.md` inside `.ai` | Ignored account-mapping template with generic placeholders; existing local content is preserved                                  |
+| Output                               | Behavior                                                                                                                         |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.override.md`                 | Routes root guidance first when present, then `.ai/AGENTS.md` and `instructions/index.md`; also covers root guidance added later |
+| `.agents/skills/brainstorm`          | Relative link to `../../.ai/.agents/skills/brainstorm`                                                                           |
+| `.agents/skills/create-plan`         | Relative link to `../../.ai/.agents/skills/create-plan`                                                                          |
+| `.agents/skills/worktree-setup`      | Relative link to `../../.ai/.agents/skills/worktree-setup`                                                                       |
+| `.agents/skills/git-commit`          | Relative link to `../../.ai/.agents/skills/git-commit`                                                                           |
+| `.agents/skills/pull-request`        | Relative link to `../../.ai/.agents/skills/pull-request`                                                                         |
+| `.agents/skills/show-summary`        | Relative link to `../../.ai/.agents/skills/show-summary`                                                                         |
+| `.agents/skills/manual-qa-checklist` | Relative link to `../../.ai/.agents/skills/manual-qa-checklist`                                                                  |
+| `.agents/skills/cleanup-worktree`    | Relative link to `../../.ai/.agents/skills/cleanup-worktree`                                                                     |
+| `.agents/skills/session-prune`       | Relative link to `../../.ai/.agents/skills/session-prune`                                                                        |
+| `.agents/skills/teacher`             | Relative link to `../../.ai/.agents/skills/teacher`                                                                              |
+| `.agents/skills/setup-local-codex`   | Relative link to `../../.ai/.agents/skills/setup-local-codex`                                                                    |
+| `.codex/config.toml`                 | Byte-exact snapshot of `.ai/.codex/config.toml`, currently the only canonical config content                                     |
 
 The `.agents/`, `.agents/skills/`, and `.codex/` containers are real directories.
 When the parent is a Git repository, only the override, managed skill links,
@@ -60,18 +59,6 @@ Source skills remain in `.ai`; no global skills are installed. Valid outputs
 are reused unchanged on repeated setup. Source config changes do not update an
 installed snapshot automatically: an identical regular file is reused; a
 differing config stops all setup before writes for explicit resolution.
-
-Rerun setup after adding these outputs to an existing installation. It adds
-missing skill links and the private account template while reusing valid outputs.
-The template is created with owner-only file permissions and contains no account
-names, credentials, or detected machine configuration. Fill in its repository,
-GitHub login, and CLI profile mappings locally; existing bytes, modes, and
-timestamps are preserved on reruns. Account authentication and CLI profile
-configuration remain separate operator steps. Both delivery skills read the
-local file through the shared delivery instructions, without changing the index.
-After setup, report the ignored template's location and ask the operator to
-complete its mappings once. Setup does not sign in, create CLI profiles, or
-copy credentials.
 
 ## Existing Installations and Skill Renames
 
@@ -116,11 +103,6 @@ Do not broaden ignores or bypass preflight.
   instruction targets, defined legacy Codex conflicts, missing sources, unsafe
   ancestors, and conflicting files, directories, dangling or wrong links. Only
   links to the exact expected local source are reusable.
-- Require the private account path to be ignored and untracked in the workflow
-  repository, and untracked in the parent. Its ancestors must remain real local
-  directories in the workflow repository. Unsafe paths, case aliases, shared
-  files, and tracked entries deleted locally stop setup before writes. Setup
-  never broadens workflow ignore rules or prints existing account mappings.
 - Check tracked managed paths case-insensitively on every filesystem, including
   tracked aliases and contents deleted locally. A matching target does not make
   a tracked alias reusable. Existing outputs and ancestors must have directory
@@ -141,8 +123,8 @@ Report actual command output and exit status. Never claim success after a
 non-zero result.
 
 Without a Git parent, setup installs and verifies the same outputs while skipping
-parent tracking and exclude operations. The independent `.ai` Git repository
-and its private account ignore checks remain required. Existing output containers
+parent tracking and exclude operations. The setup source still uses an
+independent `.ai` Git repository. Existing output containers
 must remain real directories without nested Git metadata. Broken Git metadata,
 Git metadata directories, and a parent inside another worktree still stop setup
 before writes. Run setup at the coordination root, not in a child application
@@ -156,6 +138,44 @@ to `gpt-6.1-sol` and otherwise unconfigured sub-agents to `gpt-6.1-sol` with
 for containing-workspace sessions; nested config alone does not apply above
 `.ai`. Restart Codex from the trusted project root. Higher-priority runtime and
 command-line settings still apply. See [project configuration](https://learn.chatgpt.com/docs/config-file/config-advanced).
+
+## Subagent Roles and Dispatch
+
+Use subagents for bounded research or implementation when delegation materially
+helps, and for required independent review. Keep small tasks in the parent.
+Use these defaults unless the user explicitly requests another runtime.
+
+| Role       | Model         | Reasoning effort | Assignment                         |
+| ---------- | ------------- | ---------------- | ---------------------------------- |
+| `scout`    | `gpt-6-luna`  | `high`           | Read-only exploration and research |
+| `builder`  | `gpt-6.2-sol` | `medium`         | Implementation and focused fixes   |
+| `reviewer` | `gpt-6.2-sol` | `xhigh`          | Read-only independent review       |
+
+- Select `high` for the builder when the assignment includes finding an unclear
+  root cause or resolving conflicting behavior across components. If a Medium
+  builder uncovers a deeper issue that needs High, start a fresh builder with
+  the relevant findings and explicit ownership of the remaining work.
+- Inspect the exposed `spawn_agent` schema before spawning. Pass the full
+  `model` and selected `reasoning_effort` explicitly for each role. The audited
+  runtime requires `fork_turns: "none"` to override the model or effort.
+  `"all"` inherits the parent's runtime. Use the fork modes supported by the
+  current client and leave numeric fork depth unspecified.
+- With no inherited history, give the agent the repository, relevant instruction
+  paths, bounded assignment, expected result, and exclusive write ownership.
+  Specify no edits for research or review assignments.
+- Set `task_name` to `<role>_<model_family>_<reasoning_effort>_<purpose>`.
+  Derive `model_family` from the model ID's last hyphen-delimited component and
+  use a short lowercase snake-case purpose. Use the actual model and effort in
+  the name, including user overrides. Examples include `scout_luna_high_auth_map`,
+  `builder_sol_medium_form_fix`, `builder_sol_high_sync_investigation`, and
+  `reviewer_sol_xhigh_auth_review`.
+- Include the task name, full model ID, and effort in the spawn message along
+  with the assignment and write ownership. Reuse a scout or builder only for the
+  same bounded assignment and file ownership. Use a fresh name when the work or
+  runtime changes. Use a fresh reviewer when the review scope materially changes.
+- If the requested model, effort, or spawn override is unavailable, stop that
+  delegation and report the limitation. Do not silently substitute or inherit
+  another runtime, mislabel it, or claim verification in an untested client.
 
 ## Verify Setup
 
@@ -172,7 +192,7 @@ After setup, verify in a fresh client:
    `.ai/AGENTS.md` without invoking the planning skill.
 3. Prepared worktrees must recreate links against their own independent `.ai`
    copy in both layouts, never the source workspace.
-4. For delegation, follow [Subagent Models and Names](../AGENTS.md#subagent-models-and-names).
+4. For delegation, follow [Subagent Roles and Dispatch](#subagent-roles-and-dispatch).
    Compare accepted spawn arguments with the role/name/model/effort and record
    only exposed runtime metadata. Requested settings alone do not independently
    prove the execution model or support in another client.

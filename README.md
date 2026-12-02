@@ -22,7 +22,7 @@ rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:cod
 Restart Codex from the trusted project root afterward. The utility preserves
 root guidance and installs project-local routing, skill links, and configuration.
 Read [Codex Setup](docs/codex-setup.md) before running setup for requirements,
-installed files, account mappings, conflict recovery, and verification.
+installed files, conflict recovery, and verification.
 
 ## Workflow
 
@@ -97,14 +97,13 @@ current Goal before starting another. Give each new outcome its own plan,
 restate still-applicable decisions, and reference that new plan explicitly.
 
 Before a main-checkout or worktree execution creates its first local Docker
-resource or dedicated iOS Simulator, follow
+resource, dedicated iOS simulator, or dedicated Android emulator, follow
 [Task Resources](instructions/shared/task-resources.md). Initialize with the
 original workspace/source plan and exact execution root, then pass its exact
 `TASK_RESOURCES_CONTEXT` JSON to fixtures and other child commands. Worktree
 setup carries the original source identity in its handoff; the copied workflow
 never owns a second resource record. Planning and worktree-only setup create no
-resource artifact. Version 1 rejects tracked Android and other unsupported
-providers explicitly.
+resource artifact. The helper rejects unsupported providers explicitly.
 
 Before creating any workflow resource, including ordinary tasks without plans,
 follow [Resource Naming](instructions/shared/resource-naming.md). New device
@@ -221,7 +220,7 @@ recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 | Final file phase                    | Only confirmed cleanup transitions are accepted; the existing lock protects worktrees, plans and records until removal finishes     | `verifyFileCleanupUnlocked`, manager filesystem regressions and the cleanup procedure; retain the original preview and successful cleanup result                                                         |
 | Normal tracked fixture teardown     | Only bound allocations are removed after verification; refusal cannot reach raw Docker fallback                                     | `scripts/resources/disposal.test.mjs`, `fixtures.test.mjs`, `compose.test.mjs`, and the standalone native Docker harness                                                                                 |
 | Fast repository verification        | Schema, record, provider-boundary, cleanup preservation, and guidance regressions pass                                              | `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health` and `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focused`; installed pinned dependencies |
-| Real lifecycle evidence             | Disposable local Docker/iOS creation, confirmation/refusal, deletion, and preservation are verified                                 | Explicit disposable provider smoke named by the executing plan; local Docker and selected installed iOS runtime; mocked tests alone leave this unverified                                                |
+| Real lifecycle evidence             | Disposable Docker, iOS, and Android creation, confirmed deletion, and preservation are verified                                     | Explicit provider smoke with local Docker or the selected installed mobile runtime; mocked tests alone leave this unverified                                                                             |
 
 All provisioning code, dependencies, and verification live in `.ai`; no application
 package or server checkout is required. CLI tests use arbitrary configuration
@@ -231,16 +230,19 @@ No real provider call runs as part of a documentation check or worktree setup.
 
 The explicit native harness is `scripts/resources/smoke.mjs`. From the original
 workspace, run `rtk proxy node .ai/scripts/resources/smoke.mjs --docker --fixture-id <fresh-UUID>`
-or `rtk proxy node .ai/scripts/resources/smoke.mjs --ios --fixture-id <fresh-UUID> --device-type <installed-device-type> --runtime <installed-iOS-runtime>`.
-Use `rtk proxy node .ai/scripts/resources/smoke.mjs --docker --ports-only --fixture-id <fresh-UUID>`
-to verify two simultaneous tasks receive distinct actual loopback ports and
-private Compose resources from the same fixed-port source configuration.
-Use `rtk proxy node .ai/scripts/resources/smoke.mjs --docker --recovery-only --fixture-id <fresh-UUID>`
-to interrupt disposable containers before startup and verify exact-ID recovery
-through reconciliation and bound disposal, including uninitialized network metadata.
-Select the device-testing platform first. These commands create and remove only
-their own disposable fixtures; they preserve evidence on failure. Record the
-chosen command and fixture UUID in the executing plan before running it.
+or pick the applicable mobile check below.
+
+- iOS uses `rtk proxy node .ai/scripts/resources/smoke.mjs --ios --fixture-id <fresh-UUID> --device-type <installed-device-type> --runtime <installed-iOS-runtime>`.
+- Android uses `rtk proxy node .ai/scripts/resources/smoke.mjs --android --fixture-id <fresh-UUID> --device-profile '<installed-device-profile>' --system-image '<installed-SDK-package>'`. It boots one dedicated AVD, verifies ADB targeting and resumed execution, and checks that existing AVDs and installed SDK images are preserved after cleanup.
+  Use `rtk proxy node .ai/scripts/resources/smoke.mjs --docker --ports-only --fixture-id <fresh-UUID>`
+  to verify two simultaneous tasks receive distinct actual loopback ports and
+  private Compose resources from the same fixed-port source configuration.
+  Use `rtk proxy node .ai/scripts/resources/smoke.mjs --docker --recovery-only --fixture-id <fresh-UUID>`
+  to interrupt disposable containers before startup and verify exact-ID recovery
+  through reconciliation and bound disposal, including uninitialized network metadata.
+  Select the device-testing platform first. These commands create and remove only
+  their own disposable fixtures; they preserve evidence on failure. Record the
+  chosen command and fixture UUID in the executing plan before running it.
 
 ## Checks
 

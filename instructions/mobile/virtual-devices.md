@@ -1,5 +1,5 @@
-Version: 1.2
-Last Updated: 2026-11-25
+Version: 1.3
+Last Updated: 2026-12-02
 
 # Mobile Virtual Device Instructions
 
@@ -47,20 +47,26 @@ work or accumulating unnecessary simulators and emulators.
   that requirement, explain the gap and resolve the conflict with the user;
   do not silently expand coverage or claim the requirement passed.
 - For saved-plan execution, read and follow
-  [Task Resources](../shared/task-resources.md) before provisioning. Its v1
-  provider supports iOS Simulator only. An Android or both-platform selection
-  remains valid coverage intent, but tracked Android allocation is unsupported;
-  report the gap and resolve it rather than treating Android as iOS or silently
-  omitting the requested checks. Preserve the platform-choice rules above.
+  [Task Resources](../shared/task-resources.md) before provisioning.
 - Inventory existing devices before creating one. Match the task's required
   device type, OS/runtime, and logical viewport; keep device matrices and
   platform-specific commands in local instructions.
 - In tracked execution, reuse only a suitable device already recorded to the
   same task and execution, with verified creation ownership and availability.
-  Never adopt, rename, or borrow a personal or other-task device. Otherwise
-  create the minimum dedicated instances through the context-bearing original
-  helper's `ios-create --device-type <identifier> --runtime <identifier>` command,
-  using installed metadata. Outside tracked execution, prefer a suitable
+  Create the minimum dedicated instances through the context-bearing original
+  helper when needed. Never adopt, rename, or borrow a personal or other-task
+  device.
+  - **iOS Simulator.** Select the model and runtime from project guidance and
+    installed metadata. Use `ios-create --device-type <identifier> --runtime <identifier>`
+    for dedicated provisioning. Use DeviceHub for simulator interaction and
+    target the simulator by its UDID.
+  - **Android Emulator.** Select the device profile and system image from
+    project guidance and installed SDK metadata. Use
+    `android-create --device-profile '<identifier>' --system-image '<SDK-package>'`
+    to create or reuse and boot a dedicated AVD. Target it with the returned
+    ADB endpoint and serial for that boot. When no suitable owned device is
+    available, add `--additional` only after approval of the expanded device list.
+- Outside tracked execution, prefer a suitable
   available device. Check current session ownership, active test runs, and
   relevant processes using the platform's available tooling. A booted device is
   neither proof of use nor proof of availability; a shut-down device may still belong to a pending run.
@@ -85,6 +91,8 @@ work or accumulating unnecessary simulators and emulators.
 - Target operations by stable device identifier rather than display name.
   Leave unrelated devices and physical device names unchanged; do not perform
   bulk renaming or cleanup as part of this workflow.
+- Require physical hardware only for behavior the selected virtual device
+  cannot verify, as described in [Testing](../shared/testing.md#environment-requirements).
 
 ## Validation
 
@@ -101,5 +109,6 @@ work or accumulating unnecessary simulators and emulators.
   necessary. Include its canonical task/execution context when tracked. Report
   unresolved availability, ownership, or naming limitations.
 - Delete tracked dedicated devices only through confirmed selected-task cleanup
-  under [Task Resources](../shared/task-resources.md); verify the exact UDID is
-  absent while unrelated devices and installed runtimes remain.
+  under [Task Resources](../shared/task-resources.md). Verify the exact iOS UDID
+  or tracked AVD is absent while unrelated devices and installed runtimes or
+  SDK images remain.

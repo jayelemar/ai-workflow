@@ -21,7 +21,7 @@ export const resourceProject = (manifest) =>
   );
 export const taskName = (manifest) => path.basename(manifest.plan, ".md");
 
-export function dockerName(manifest, description, allocationId) {
+function allocationName(manifest, description, allocationId) {
   const suffix = z
     .uuid()
     .parse(allocationId)
@@ -35,6 +35,9 @@ export function dockerName(manifest, description, allocationId) {
     suffix,
   ].join("-");
 }
+
+export const dockerName = allocationName;
+export const androidName = allocationName;
 
 export function imageDescription(image) {
   const repository = image.split("@")[0].split("/").at(-1).split(":")[0];

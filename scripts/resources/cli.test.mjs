@@ -270,6 +270,41 @@ test("help and invalid commands never reach a resource provider", async () => {
   }
 });
 
+test("Android CLI requests an additional emulator only with the explicit switch", async () => {
+  const context = {
+    workspace: "/tmp",
+    plan: ".ai/plans/android.md",
+    executionId: "af346a4a-0346-4db1-8c6b-a79da9b14a54",
+  };
+  const configuration = {
+    deviceProfile: "pixel_7",
+    systemImage: "system-images;android-35;google_apis;arm64-v8a",
+  };
+  const calls = [];
+  const dependencies = {
+    manager: { createAndroid: (...args) => calls.push(args) },
+    environment: { TASK_RESOURCES_CONTEXT: JSON.stringify(context) },
+    output: () => {},
+  };
+  const args = [
+    "android-create",
+    "--device-profile",
+    configuration.deviceProfile,
+    "--system-image",
+    configuration.systemImage,
+  ];
+  await runCLI(args, dependencies);
+  await runCLI([...args, "--additional"], dependencies);
+  await assert.rejects(
+    runCLI([...args, "--additional", "--additional"], dependencies),
+    /Repeated/,
+  );
+  assert.deepEqual(calls, [
+    [context, configuration, { additional: false }],
+    [context, configuration, { additional: true }],
+  ]);
+});
+
 test("unsafe source plan arguments fail before initialization", async () => {
   for (const plan of [
     "../outside.md",
