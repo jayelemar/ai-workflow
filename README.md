@@ -171,6 +171,11 @@ ignored `instructions/local/`, including `local/architecture.md` and
 `local/desktop.md`. These are ordinary instructions, without skill metadata or
 discovery links.
 
+The tracked [GitHub delivery instructions](instructions/shared/github-delivery.md)
+own local CLI account selection. Instruction bootstrap includes their index
+route, and `$setup-local-codex` repairs a missing route in an existing index.
+Clones carry this guidance without relying on global Codex instruction files.
+
 The nested `.gitignore` allowlists reusable source, including all five reusable
 instruction roots. The router, local instructions, living plans, and legacy
 records remain ignored and untracked. A Git parent must not track `.ai` paths.

@@ -161,6 +161,32 @@ test("delivery utilities use repository evidence without workflow metadata", asy
   assert.doesNotMatch(source, /Workflow-(Work-Item|Spec|Plan-Revision)/);
 });
 
+test("GitHub delivery is shipped and reachable from setup, bootstrap, and publication", async () => {
+  const [github, setup, bootstrap, delivery, pullRequest] = await Promise.all([
+    read("instructions/shared/github-delivery.md"),
+    read(".agents/skills/setup-local-codex/SKILL.md"),
+    read("prompts/manage-instructions.md"),
+    read("instructions/shared/delivery-hygiene.md"),
+    read(".agents/skills/pull-request/SKILL.md"),
+  ]);
+
+  assert.match(github, /local GitHub CLI/);
+  assert.match(github, /`jayelemar`, then `jay-mobii`/);
+  assert.match(github, /command-scoped/);
+  assert.match(setup, /shared\/github-delivery\.md/);
+  assert.match(setup, /existing index/);
+  assert.match(bootstrap, /Load `shared\/github-delivery\.md`/);
+  assert.match(delivery, /\]\(github-delivery\.md\)/);
+  assert.match(
+    pullRequest,
+    /\]\(\.\.\/\.\.\/\.\.\/instructions\/shared\/github-delivery\.md\)/,
+  );
+  assert.doesNotMatch(pullRequest, /Do not assume or require GitHub CLI/);
+  for (const source of [github, setup, bootstrap, delivery, pullRequest]) {
+    assert.doesNotMatch(source, /~\/\.codex-mobii|\/Users\/jetermulo/);
+  }
+});
+
 test("delivery verifies documented hooks in the actual checkout before commits or pushes", async () => {
   const source = (
     await read("instructions/shared/delivery-hygiene.md")
