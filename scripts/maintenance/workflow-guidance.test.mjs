@@ -446,19 +446,39 @@ test("session prune inventories old transcripts and requires exact confirmation"
 });
 
 test("role guidance has one canonical owner with supported runtime settings", async () => {
-  const source = await read("AGENTS.md");
-  const setup = await read("docs/codex-setup.md");
+  const [agents, setup] = await Promise.all([
+    read("AGENTS.md"),
+    read("docs/codex-setup.md"),
+  ]);
   assert.match(
-    setup,
-    /\[.*?\]\(\.\.\/AGENTS\.md(?:#subagent-models-and-names)?\)/,
+    agents,
+    /Before delegating[\s\S]*?\[Subagent Roles and Dispatch\]\(docs\/codex-setup\.md#subagent-roles-and-dispatch\)/,
   );
-  assert.match(source, /fork_turns: "none"/);
-  assert.doesNotMatch(source, /fork_turns[^\n]*"4"/);
-  assert.match(source, /schema before/);
-  assert.match(source, /repository, relevant instruction paths/);
-  assert.match(source, /bounded assignment, expected\s+result/);
-  assert.match(source, /unavailable/);
-  assert.match(source, /Do not silently substitute/);
+  assert.doesNotMatch(agents, /fork_turns|<role>_<model_family>/);
+  const dispatch = setup
+    .split("\n## Subagent Roles and Dispatch\n")[1]
+    ?.split("\n## ")[0];
+  assert.ok(dispatch, "The setup guide contains the linked dispatch section");
+  assert.match(dispatch, /\| `scout`\s+\| `gpt-6-luna`\s+\| `high`\s+\|/);
+  assert.match(dispatch, /\| `builder`\s+\| `gpt-6\.2-sol`\s+\| `medium`\s+\|/);
+  assert.match(dispatch, /\| `reviewer`\s+\| `gpt-6\.2-sol`\s+\| `xhigh`\s+\|/);
+  assert.match(
+    dispatch,
+    /Select `high` for the builder[\s\S]*?unclear\s+root cause or resolving conflicting behavior across components/,
+  );
+  assert.match(
+    dispatch,
+    /If a Medium\s+builder uncovers a deeper issue that needs High, start a fresh builder with\s+the relevant findings/,
+  );
+  assert.match(dispatch, /builder_sol_medium_form_fix/);
+  assert.match(dispatch, /builder_sol_high_sync_investigation/);
+  assert.match(dispatch, /fork_turns: "none"/);
+  assert.doesNotMatch(dispatch, /fork_turns[^\n]*"4"/);
+  assert.match(dispatch, /schema before/);
+  assert.match(dispatch, /repository, relevant instruction\s+paths/);
+  assert.match(dispatch, /bounded assignment, expected\s+result/);
+  assert.match(dispatch, /unavailable/);
+  assert.match(dispatch, /Do not silently substitute/);
 });
 
 test("canonical skills declare matching metadata and enable normal matching", async () => {
