@@ -94,12 +94,15 @@ function scopedPermissionConfig(workspace, paths, current) {
     .map(([entry, access]) => `${quote(entry)}=${quote(access)}`)
     .join(",");
   const profile = `worktree-resources-${randomUUID()}`;
-  return [
-    "-c",
-    `permissions.${profile}={extends=${quote(base)},filesystem={${filesystem}}}`,
-    "-c",
-    `default_permissions=${quote(profile)}`,
-  ];
+  return {
+    profile,
+    args: [
+      "-c",
+      `permissions.${profile}={extends=${quote(base)},filesystem={${filesystem}}}`,
+      "-c",
+      `default_permissions=${quote(profile)}`,
+    ],
+  };
 }
 
 export async function launchCodexWorktree(input) {
@@ -117,10 +120,13 @@ export async function launchCodexWorktree(input) {
     );
   const paths = await worktreeResourcePaths(input);
   const current = await readPermissionConfig(root);
-  const args = scopedPermissionConfig(workspace, paths, current);
+  const { profile, args } = scopedPermissionConfig(workspace, paths, current);
   await prepareResourceParents(paths);
   const checked = await runCodex(root, [
     "sandbox",
+    "--permission-profile",
+    profile,
+    "--include-managed-config",
     ...args,
     "--",
     process.execPath,

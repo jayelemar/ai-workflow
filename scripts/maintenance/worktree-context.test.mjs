@@ -110,6 +110,11 @@ async function fixture(t, count, { workflowObjectFormat } = {}) {
     await init(source);
     await put(source, ".gitignore", ".ai/\n.worktrees/\nAGENTS.override.md\n");
     await put(source, "app.txt", "application baseline\n");
+    await put(
+      source,
+      ".codex/config.toml",
+      '# Project configuration\nmodel = "custom"\n',
+    );
     if (count === 1) {
       await put(source, "AGENTS.md", "Existing root guidance.\n");
       await put(source, ".agents/README.md", "Keep custom agent guidance.\n");
@@ -901,12 +906,23 @@ for (const count of [1, 2]) {
     const link = path.join(taskRoot, ".agents/skills/create-plan");
     const fileBefore = await lstat(file);
     const linkBefore = await lstat(link);
-    copyContext(f, taskRoot);
+    await prepare(f);
     assert.equal((await lstat(file)).ino, fileBefore.ino);
     assert.equal((await lstat(file)).mtimeMs, fileBefore.mtimeMs);
     assert.equal((await lstat(link)).ino, linkBefore.ino);
     assert.equal(await exists(path.join(copied, "node_modules")), false);
     assert.equal(await exists(path.join(copied, "docs/removed.md")), false);
+    for (const source of f.sources) {
+      const checkout =
+        count === 1 ? taskRoot : path.join(taskRoot, path.basename(source));
+      const config = ".codex/config.toml";
+      assert.deepEqual(
+        await readFile(path.join(checkout, config)),
+        await readFile(path.join(source, config)),
+      );
+    }
+    if (count > 1)
+      assert.equal(await exists(path.join(taskRoot, ".codex")), false);
     assert.deepEqual(await sourceState(f), before);
   });
 }

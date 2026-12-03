@@ -4,7 +4,7 @@ import { access, lstat, open, realpath, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ResourceManager, environmentContext } from "./manager.mjs";
 import { DockerProvider, ownershipLabels } from "./docker.mjs";
-import { readManifest } from "./store.mjs";
+import { artifactPath, readManifest, resourceStoreLocation } from "./store.mjs";
 import { AbsolutePathSchema } from "./schema.mjs";
 import { validateTaskImage } from "./images.mjs";
 import { disposeDockerAllocations } from "./disposal.mjs";
@@ -137,6 +137,7 @@ export async function trackedCompose(
     getContext = environmentContext,
     createDocker = (options) => new DockerProvider(options),
     readRecord = readManifest,
+    locateStore = resourceStoreLocation,
     validateImage = validateTaskImage,
     disposeAllocations = disposeDockerAllocations,
   } = {},
@@ -156,6 +157,7 @@ export async function trackedCompose(
     throw new Error("Compose directory must be a canonical directory");
   const { execution, manifest } = await manager.context(context);
   files = await resolveComposeFiles(directory, files, execution);
+  const store = await locateStore(context.workspace, context.plan);
   const isolatedProject = dockerName(manifest, "compose", randomUUID());
   project ??=
     path
@@ -355,10 +357,7 @@ export async function trackedCompose(
   }
   let source = overlaySource(overlay);
   const overlayFile = path.join(
-    context.workspace,
-    ".ai",
-    "artifacts",
-    path.basename(context.plan, ".md"),
+    path.dirname(artifactPath(store.root, store.plan)),
     `compose-${context.executionId}-${randomUUID()}.yaml`,
   );
   await noSymlinks(directory);
