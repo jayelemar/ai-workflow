@@ -356,6 +356,73 @@ test("successful setup emits only self-contained handoffs and failures cannot la
   );
 });
 
+test("worktree handoffs keep command approvals at execution startup", async () => {
+  const [setup, resources] = await Promise.all([
+    read(".agents/skills/worktree-setup/SKILL.md"),
+    read("instructions/shared/task-resources.md"),
+  ]);
+  const [handoff] = setup.match(/^\/goal .+$/m);
+  assert.match(handoff, /Start Codex at <task-root>/);
+  assert.match(handoff, /task-resources\.md#worktree-startup/);
+  assert.match(
+    handoff,
+    /<required-startup-checks>.*Initialize only before the first allocation/,
+  );
+  assert.match(
+    handoff,
+    /If a required startup check still fails after the prescribed retry or its approval is denied or unavailable, stop before `init`, provider creation, or the affected tests\. Name the blocked capability and report the recovery from Worktree startup\./,
+  );
+  assert.match(
+    setup,
+    /Docker connectivity check\s+when the plan explicitly requires local Docker/,
+  );
+  assert.match(
+    setup,
+    /loopback check when the plan explicitly requires local browser testing/,
+  );
+  assert.match(setup, /Omit both checks when neither is required/);
+  assert.match(
+    setup,
+    /existing\s+parent-backed plan that needs resources, include `check-writes`/,
+  );
+  assert.match(
+    setup,
+    /existing parent-backed plan that needs tracked resources,[\s\S]+launch-codex/,
+  );
+
+  const [, startup] = resources.split("## Worktree startup\n");
+  const [ordinary, scoped] = startup.split(
+    "### Existing parent-backed plans\n",
+  );
+  assert.match(
+    ordinary,
+    /-C '<task-root>' -c 'default_permissions=":workspace"' --ask-for-approval on-request/,
+  );
+  assert.match(
+    ordinary,
+    /Verify the effective workspace permissions and approval policy/,
+  );
+  assert.match(ordinary, /A nonempty `DOCKER_HOST` takes precedence/);
+  assert.match(
+    ordinary,
+    /rtk docker --host '<local-socket-uri>' version --format/,
+  );
+  assert.match(
+    ordinary,
+    /Compose named volumes[\s\S]+`driver_opts`[\s\S]+Resolve symlinks/,
+  );
+  assert.match(ordinary, /canonical host source\s+already exists/);
+  assert.match(ordinary, /`bind\.create_host_path: false`/);
+  assert.match(ordinary, /`volume\.nocopy: true` on every attachment/);
+  assert.match(ordinary, /listen\(0, "127\.0\.0\.1"\)/);
+  assert.match(ordinary, /stop before `init` or the affected test/);
+  assert.match(ordinary, /Name\s+the blocked permission/);
+  assert.match(ordinary, /administrator[\s\S]+same task root/);
+  assert.doesNotMatch(ordinary, /launch-codex|danger-full-access/);
+  assert.match(scoped, /launch-codex/);
+  assert.match(scoped, /check-writes/);
+});
+
 test("workflow cleanup inventories, scopes, confirms, and preserves branches", async () => {
   const [cleanup, cleanupSkill, readme, promptIndex] = await Promise.all([
     read(".agents/skills/cleanup-worktree/references/cleanup-procedure.md"),

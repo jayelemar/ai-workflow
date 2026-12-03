@@ -165,6 +165,7 @@ async function fixture(
     manager,
     getContext: () => context,
     readRecord: async () => ({ taskId: "task-id", resources: records }),
+    locateStore: async (source, plan) => ({ root: source, plan }),
     async disposeAllocations(actualContext, ids, { manager: actualManager }) {
       assert.equal(actualContext, context);
       assert.equal(actualManager, manager);
@@ -333,6 +334,7 @@ test("direct Compose API permits a valid worktree and revalidates unchanged star
   f.execution.root = path.join(f.workspace, ".worktrees", "current");
   f.execution.mode = "worktree";
   const tracking = await trackedCompose(f.options, f.dependencies);
+  assert.equal(path.dirname(tracking.overlayFile), f.artifacts);
   await tracking.up();
   const before = structuredClone(f.records);
   await tracking.up();
@@ -346,6 +348,29 @@ test("direct Compose API permits a valid worktree and revalidates unchanged star
     new Set(["container", "image", "network", "volume"]),
   );
   assert.equal(f.events.filter((event) => event.type === "build").length, 1);
+});
+
+test("Compose writes and removes a worktree-local overlay beside its resource record", async (t) => {
+  const f = await fixture(t, {
+    projectDirectoryName: ".worktrees/compose-task/project",
+  });
+  f.execution.root = path.join(f.workspace, ".worktrees", "compose-task");
+  f.execution.mode = "worktree";
+  f.dependencies.locateStore = async (source, plan) => {
+    assert.equal(source, f.context.workspace);
+    assert.equal(plan, f.context.plan);
+    return { root: f.execution.root, plan };
+  };
+  const artifacts = path.join(f.execution.root, ".ai/artifacts/compose-task");
+  await mkdir(artifacts, { recursive: true });
+  await rm(f.artifacts, { recursive: true });
+
+  const tracking = await trackedCompose(f.options, f.dependencies);
+  assert.equal(path.dirname(tracking.overlayFile), artifacts);
+  await tracking.up();
+  await tracking.dispose();
+  await assert.rejects(stat(tracking.overlayFile), { code: "ENOENT" });
+  await assert.rejects(stat(f.artifacts), { code: "ENOENT" });
 });
 
 test("direct Compose API rejects wrong execution roots and unsafe files before provisioning", async (t) => {

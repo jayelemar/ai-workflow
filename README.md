@@ -102,8 +102,11 @@ resource, dedicated iOS simulator, or dedicated Android emulator, follow
 original workspace/source plan and exact execution root, then pass its exact
 `TASK_RESOURCES_CONTEXT` JSON to fixtures and other child commands. Worktree
 setup carries the original source identity in its handoff. New worktree tasks
-start with ordinary worktree permissions and record resources inside the task
-root. Planning and worktree-only setup create no resource artifact. Existing
+start at the task root with ordinary workspace permissions and record resources
+there. From the execution session, verify required Docker or loopback access
+and request command approval when the sandbox blocks it. Browser-only tasks
+can follow the [same startup checks](instructions/shared/task-resources.md#check-docker-and-loopback-access).
+Planning and worktree-only setup create no resource artifact. Existing
 parent-backed worktree plans that need resources still use the
 [scoped startup procedure](instructions/shared/task-resources.md#existing-parent-backed-plans).
 
@@ -219,7 +222,7 @@ recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 
 | Entry/state                         | Expected result                                                                                                                               | Verification / prerequisites                                                                                                                                                                             |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Worktree startup                    | Ordinary worktree permissions allow tracking inside the task root. The source stays read-only. An unavailable local store blocks provisioning | Disposable worktree sandbox check using the original helper. Existing parent-backed plans use `launch-codex` and `check-writes`                                                                          |
+| Worktree startup                    | The task root is writable and the source stays read-only. Plan-required Docker or loopback checks run before provisioning or browser testing. | Verify the effective policy and applicable probes in the execution session, using command approvals when needed. Existing parent-backed plans use `launch-codex` and `check-writes`                      |
 | Main or prepared-worktree execution | First allocation initializes the plan's one authoritative manifest. Children receive exact context                                            | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`                                                                                             |
 | New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact           | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback              |
 | Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion            | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                                           |

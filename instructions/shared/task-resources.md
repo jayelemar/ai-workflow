@@ -16,11 +16,90 @@ even when a provider plugin is installed; reject them before any allocation.
 
 ## Worktree startup
 
-Start new worktree-local tasks from the prepared task root with ordinary
-worktree permissions. When the original helper initializes the first resource,
-it verifies the source identity and Git registrations and writes the manifest,
-lock, and local plan marker inside the task root. Keep the original workspace
-read-only. Use the client's normal approvals for Docker and device access.
+Start the session at the prepared task root, whether it is a native Git worktree
+or a coordination directory with child worktrees. With the local CLI's built-in
+permissions, start the ordinary session with:
+
+```bash
+rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":workspace"' --ask-for-approval on-request
+```
+
+Use the client's approved policy for custom or managed sessions. Preserve the
+client's configured approval reviewer. For existing parent-backed tasks that need
+tracked resources, use their [scoped startup](#existing-parent-backed-plans).
+Verify the effective workspace permissions and approval policy in the session
+that will execute the task. In the interactive CLI, check `/status` for the
+working directory and `/permissions` for the active permissions. Confirm that
+the prepared checkouts are writable and the original workspace is read-only,
+subject to the existing parent-backed exceptions. The nested workflow config at
+`.ai/.codex/config.toml` is part of the workflow checkout. The client's active
+policy determines access from the task root.
+
+When the original helper initializes the first resource, it verifies the source
+identity and Git registrations and writes the new worktree-local manifest, lock,
+and plan marker inside the task root.
+
+### Check Docker and loopback access
+
+From that same Codex session, run only the checks the plan requires. Finish them
+before initializing resource tracking or starting the affected tests. These
+checks also apply to browser-only tasks that need no tracked resources.
+
+- For local Docker, confirm that `docker` is available. Resolve the endpoint as
+  the resource helper does. A nonempty `DOCKER_HOST` takes precedence. Otherwise,
+  use `rtk docker context inspect --format '{{.Endpoints.docker.Host}}'` for
+  Docker's selected context, including a `DOCKER_CONTEXT` override. Require a
+  local Unix socket URI beginning `unix:///` and keep credentials out of logs.
+  Probe that exact socket with
+  `rtk docker --host '<local-socket-uri>' version --format '{{.Server.Version}}'`
+  and keep the same Docker settings for provisioning. A server version and exit
+  status zero confirm connectivity. An absent CLI requires an installed Docker
+  client. A stopped or nonlocal daemon requires a running local engine and a
+  local context or socket.
+- For local browser testing that needs a loopback bind, use the prepared Node
+  runtime after [toolchain readiness](../../.agents/skills/worktree-setup/references/toolchain-setup.md).
+  This command binds an ephemeral port, connects to it, then closes the listener:
+
+  ```bash
+  rtk proxy node --input-type=module <<'NODE'
+  import { createServer, connect } from "node:net";
+
+  const server = createServer((socket) => socket.end());
+  server.listen(0, "127.0.0.1");
+  server.once("listening", () => {
+    const client = connect(server.address().port, "127.0.0.1");
+    client.setTimeout(3000, () => client.destroy(new Error("Loopback connection timed out")));
+    client.once("end", () => server.close());
+  });
+  NODE
+  ```
+
+  A successful exit confirms bind and connect. A denied bind needs approval to
+  listen on `127.0.0.1`. A denied connection needs loopback connection access.
+
+If a probe is denied by the sandbox, request approval for that specific command
+and retry it from the same session. Record whether it succeeded under the
+baseline or with approval. An approved command can run outside the sandbox, and
+later commands still follow the client's approval policy. Scope requests to the
+exact command and task directory. Before approving a Docker allocation, inspect
+its resolved host mounts, including Compose named volumes that bind a host path
+through `driver_opts` (`device` with a bind option). Resolve symlinks in host
+paths before checking containment. Keep writable host mounts inside the prepared
+task. For any mount outside the task, verify that the canonical host source
+already exists and require read-only access. Use Compose long syntax with
+`bind.create_host_path: false` for a direct bind mount and
+`volume.nocopy: true` on every attachment of a bind-backed named volume. Verify
+the equivalent protections when another supported Docker interface configures
+the mount. Stop before requesting approval if the source path or the required
+settings cannot be verified. Apply the usual command approval policy for device
+access too.
+
+If a required check still fails, stop before `init` or the affected test. Name
+the blocked permission, such as the selected Docker Unix socket, loopback bind,
+or command escalation. If the client or managed policy disallows the needed
+approval, ask the administrator for that specific access or resume with a client
+and policy already approved for it. Use the saved plan and the same task root
+for recovery.
 
 ### Existing parent-backed plans
 
