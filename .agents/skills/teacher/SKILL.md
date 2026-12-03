@@ -57,6 +57,47 @@ After the learner replies with exact uppercase `DONE`:
 They do not advance the lesson or authorize an edit to product code. Treat a
 learner's edited diff as the source of truth and review it on the next `DONE`.
 
+## Present Code Edits
+
+Use this format for initial steps, follow-up steps, and corrections:
+
+- Put the exact file path immediately above one standalone, language-tagged
+  code fence per file. Keep the fence outside numbered and bulleted lists.
+- Beside the file path, tell the learner exactly what to add or replace. Show
+  each edit in full. Under an `Added imports` comment, show only the imports
+  needed for the edit that the file does not already have. Say when to merge a
+  symbol into an existing import.
+- Use real code as the placement anchor. When that code is an existing
+  function, show its signature and one indented placeholder comment such as
+  `# [current function body]`.
+- Put a short comment immediately above the changed code that states what the
+  edit does. Use the target language's comment syntax and tell the learner
+  which code to copy.
+- For a new file, say to create it and show the complete code for this step.
+
+**`app/api/health.py`** — Add `Request` to the existing FastAPI import and
+add the other two imports at the top. Replace `probe_readiness()` below
+`liveness()`.
+
+```python
+# Added imports
+from fastapi import Request
+from sqlalchemy import Engine
+from app.database.health import database_is_ready
+
+
+def liveness() -> dict[str, str]:
+    # [current function body]
+
+
+# Check PostgreSQL readiness.
+def probe_readiness(request: Request) -> bool:
+    engine: Engine | None = request.app.state.database_engine
+    if engine is None:
+        return True
+    return database_is_ready(engine)
+```
+
 ## Boundaries
 
 - The user owns all product-code and plan edits. The teacher may only edit
