@@ -7,9 +7,9 @@ independently of the account connected to ChatGPT.
 
 ## Rules
 
-- Use the local GitHub CLI (`gh`) for remote repository checks and pull-request
-  actions. Use each repository's configured Git remote for pushes. Use the
-  ChatGPT GitHub connector only when the user explicitly requests that connector.
+- The local GitHub CLI (`gh`) is mandatory for remote repository checks and
+  pull-request actions. Use it automatically for those actions. Use each
+  repository's configured Git remote for pushes.
 - Resolve each repository's destination independently, including nested workflow
   repositories. Account fallback must not change the repository, remote, or
   branches. Publishing still requires the authority defined by
