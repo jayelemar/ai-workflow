@@ -170,7 +170,7 @@ test("GitHub delivery is shipped and reachable from setup, bootstrap, and public
     read(".agents/skills/pull-request/SKILL.md"),
   ]);
 
-  assert.match(github, /local GitHub CLI/);
+  assert.match(github, /The local GitHub CLI \(`gh`\) is mandatory/);
   assert.match(github, /`jayelemar`, then `jay-mobii`/);
   assert.match(github, /command-scoped/);
   assert.match(setup, /shared\/github-delivery\.md/);
@@ -182,6 +182,9 @@ test("GitHub delivery is shipped and reachable from setup, bootstrap, and public
     /\]\(\.\.\/\.\.\/\.\.\/instructions\/shared\/github-delivery\.md\)/,
   );
   assert.doesNotMatch(pullRequest, /Do not assume or require GitHub CLI/);
+  for (const source of [github, pullRequest]) {
+    assert.doesNotMatch(source, /(?:GitHub|explicitly requested) connector/i);
+  }
   for (const source of [github, setup, bootstrap, delivery, pullRequest]) {
     assert.doesNotMatch(source, /~\/\.codex-mobii|\/Users\/jetermulo/);
   }

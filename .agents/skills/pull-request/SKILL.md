@@ -185,8 +185,7 @@ After publication authorization:
    by owner for a fork), title, and description through the local GitHub CLI.
    Pass the repository and branches explicitly rather than relying on
    working-directory or tool defaults. Use a body file to preserve the exact
-   multiline description. An explicitly requested connector follows the account
-   verification rules in the GitHub delivery guide.
+   multiline description.
 4. Re-read the created pull request to confirm its repository, branch direction,
    title, description, and URL.
 
