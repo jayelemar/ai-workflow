@@ -18,6 +18,7 @@ import { AndroidProvider } from "./android.mjs";
 import { DockerProvider, ownershipLabels } from "./docker.mjs";
 import { trackedCompose } from "./compose.mjs";
 import { disposeDockerAllocations } from "./disposal.mjs";
+import { startDockerNetwork } from "./fixtures.mjs";
 import { ResourceManager, environmentContext } from "./manager.mjs";
 import { parseManifest } from "./schema.mjs";
 import {
@@ -26,6 +27,7 @@ import {
   readManifest,
   updateManifest,
   withResourceLock,
+  withSelectionResourceLocks,
 } from "./store.mjs";
 
 // Deletion authority crosses the real Git/context and atomic manifest boundary.
@@ -684,6 +686,303 @@ test("file phase holds the existing lock through record removal and later init c
   assert.doesNotMatch(
     git(path.join(f.workspace, "app"), "worktree", "list", "--porcelain"),
     /\.worktrees\/sample-task/,
+  );
+});
+
+test("waiting parent-backed resume rejects a removed checkout even when file cleanup retains its source record", async (t) => {
+  const f = await fixture(t);
+  const root = path.join(f.workspace, ".worktrees/sample-task");
+  await mkdir(path.dirname(root), { recursive: true });
+  git(
+    path.join(f.workspace, "app"),
+    "worktree",
+    "add",
+    "-b",
+    "legacy-cleanup-retry",
+    root,
+  );
+  const input = { workspace: f.workspace, plan: f.plan, root };
+  const legacy = await initExecution(input);
+  await f.manager.release(legacy);
+  await f.manager.release(f.context);
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
+  let waiting;
+  await withSelectionResourceLocks(
+    f.workspace,
+    [f.plan],
+    async () => {
+      await f.manager.verifyFileCleanupUnlocked(preview, result);
+      const lockBusy = Promise.withResolvers();
+      const now = performance.now.bind(performance);
+      let lockClockReads = 0;
+      const clock = t.mock.method(performance, "now", () => {
+        // The first read sets the deadline. The second follows EEXIST.
+        if (new Error().stack.includes("withLockAt") && ++lockClockReads === 2)
+          lockBusy.resolve();
+        return now();
+      });
+      try {
+        waiting = assert.rejects(
+          initExecution({ ...input, resume: legacy.executionId }),
+          { code: "ENOENT" },
+        );
+        await Promise.race([
+          lockBusy.promise,
+          waiting.then(() =>
+            assert.fail("Resume finished before waiting for cleanup's lock"),
+          ),
+        ]);
+        git(path.join(f.workspace, "app"), "worktree", "remove", root);
+      } finally {
+        clock.mock.restore();
+      }
+      // Simulate file cleanup stopping before it removes the source record.
+    },
+    { fileCleanup: true },
+  );
+  await waiting;
+  assert.ok(await lstat(path.join(f.workspace, f.plan)));
+  assert.equal(
+    (await readManifest(legacy)).executions.find(
+      ({ id }) => id === legacy.executionId,
+    ).active,
+    false,
+  );
+});
+
+async function localExecution(f) {
+  const localPlan = ".ai/plans/worktree-task.md";
+  await put(f.workspace, localPlan, "# Worktree task\n");
+  const taskRoot = path.join(f.workspace, ".worktrees/worktree-task");
+  await mkdir(path.dirname(taskRoot), { recursive: true });
+  const app = path.join(f.workspace, "app");
+  git(app, "worktree", "add", "-b", "local-file-phase", taskRoot);
+  await put(taskRoot, localPlan, "# Worktree task\n");
+  const input = { workspace: f.workspace, plan: localPlan, root: taskRoot };
+  const local = await initExecution(input);
+  return { localPlan, taskRoot, app, input, local };
+}
+
+function observeParentStoreWait(t, { expireAfterWait = false } = {}) {
+  const waiting = Promise.withResolvers();
+  const now = performance.now.bind(performance);
+  let observed = false;
+  const clock = t.mock.method(performance, "now", () => {
+    if (new Error().stack.includes("waitForParentStore")) {
+      waiting.resolve();
+      observed = true;
+      return now();
+    }
+    return now() + (expireAfterWait && observed ? 30_001 : 0);
+  });
+  return { waiting: waiting.promise, restore: () => clock.mock.restore() };
+}
+
+test("local Docker capture waits without its lock during cleanup of another plan", async (t) => {
+  const f = await fixture(t);
+  const { taskRoot, local } = await localExecution(f);
+  await f.manager.release(f.context);
+  const created = Promise.withResolvers();
+  const allowCapture = Promise.withResolvers();
+  let nativeId;
+  const command = t.mock.method(f.docker, "command", async (args) => {
+    assert.deepEqual(args.slice(0, 2), ["network", "create"]);
+    const labels = Object.fromEntries(
+      args.flatMap((arg, index) =>
+        arg === "--label" ? [args[index + 1].split("=")] : [],
+      ),
+    );
+    nativeId = f.docker.create("network", labels, {
+      driver: "bridge",
+      options: { "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1" },
+    }).id;
+    created.resolve();
+    await allowCapture.promise;
+    return nativeId;
+  });
+  const network = startDockerNetwork({
+    manager: f.manager,
+    getContext: () => local,
+  });
+  await Promise.race([
+    created.promise,
+    network.then(() =>
+      assert.fail("Network finished before creation was released"),
+    ),
+  ]);
+  await withSelectionResourceLocks(f.workspace, [f.plan], async () => {
+    const wait = observeParentStoreWait(t);
+    try {
+      allowCapture.resolve();
+      await Promise.race([
+        wait.waiting,
+        network.then(() =>
+          assert.fail("Capture finished while the parent lock was held"),
+        ),
+      ]);
+      await assert.rejects(
+        lstat(path.join(taskRoot, ".ai/tmp/task-resources.lock")),
+        { code: "ENOENT" },
+      );
+      assert.equal((await readManifest(local)).resources[0].state, "pending");
+    } finally {
+      wait.restore();
+    }
+  });
+  assert.equal((await network).getId(), nativeId);
+  const [record] = (await readManifest(local)).resources;
+  assert.equal(record.state, "present");
+  assert.equal(record.locator.id, nativeId);
+  assert.equal(command.mock.callCount(), 1);
+  await withSelectionResourceLocks(f.workspace, [f.plan], async () => {
+    const now = performance.now.bind(performance);
+    const clock = t.mock.method(
+      performance,
+      "now",
+      () =>
+        now() + (new Error().stack.includes("waitForParentStore") ? 30_001 : 0),
+    );
+    try {
+      await assert.rejects(
+        updateManifest(local, () =>
+          assert.fail("Mutation ran with the parent lock held"),
+        ),
+        { code: "RESOURCE_LOCK_BUSY" },
+      );
+      await assert.rejects(
+        lstat(path.join(taskRoot, ".ai/tmp/task-resources.lock")),
+        { code: "ENOENT" },
+      );
+    } finally {
+      clock.mock.restore();
+    }
+  });
+});
+
+test("a worktree write does not restart if the source lock clears after its deadline", async (t) => {
+  const f = await fixture(t);
+  const { local } = await localExecution(f);
+  let wait;
+  let expired;
+  try {
+    await withSelectionResourceLocks(f.workspace, [f.plan], async () => {
+      wait = observeParentStoreWait(t, { expireAfterWait: true });
+      expired = assert.rejects(
+        updateManifest(local, () =>
+          assert.fail("Mutation ran after its deadline"),
+        ),
+        { code: "RESOURCE_LOCK_BUSY" },
+      );
+      await Promise.race([
+        wait.waiting,
+        expired.then(() => assert.fail("Mutation finished before waiting")),
+      ]);
+    });
+    await expired;
+  } finally {
+    wait?.restore();
+  }
+});
+
+test("mixed cleanup retries native removal in place, then removes the local store under its file-phase lock", async (t) => {
+  const f = await fixture(t);
+  const { localPlan, taskRoot, app, input, local } = await localExecution(f);
+  const excludedPlan = ".ai/plans/excluded-task.md";
+  await put(f.workspace, excludedPlan, "# Excluded task\n");
+  const excluded = await initExecution({
+    workspace: f.workspace,
+    plan: excludedPlan,
+  });
+  const mainNetwork = await allocate(f, "network");
+  const localNetwork = await allocate(f, "network", local);
+  const excludedNetwork = await allocate(f, "network", excluded);
+  await f.manager.release(f.context);
+  await f.manager.release(local);
+  const plans = [f.plan, localPlan];
+  const manifestPath = artifact({ workspace: taskRoot, plan: localPlan });
+  const before = await readFile(manifestPath, "utf8");
+  const preview = await f.manager.inventory(f.workspace, plans);
+  assert.equal(await readFile(manifestPath, "utf8"), before);
+  assert.equal((await f.manager.cleanup(preview, "CANCEL")).cancelled, true);
+  assert.deepEqual(await f.manager.inventory(f.workspace, plans), preview);
+  f.docker.failRemoval.add(localNetwork.object.id);
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    /cleanup stopped/,
+  );
+  assert.equal(await readFile(manifestPath, "utf8"), before);
+  assert.ok(
+    await f.docker.inspect(
+      "network",
+      localNetwork.object.id,
+      f.docker.provider,
+    ),
+  );
+  f.docker.failRemoval.clear();
+
+  const retry = await f.manager.inventory(f.workspace, plans);
+  assert.equal(
+    retry.resources.find(({ entry }) => entry.id === mainNetwork.entry.id)
+      .state,
+    "absent",
+  );
+  const result = await f.manager.cleanup(retry, "PROCEED_CLEAN_UP");
+  assert.deepEqual(
+    new Set(result.removed),
+    new Set([mainNetwork.entry.id, localNetwork.entry.id]),
+  );
+  assert.ok(await lstat(manifestPath));
+  let competingInit;
+  let competingUpdate;
+  await withSelectionResourceLocks(
+    f.workspace,
+    plans,
+    async () => {
+      await f.manager.verifyFileCleanupUnlocked(retry, result);
+      // A recursive Git removal can unlink the open local lock before it
+      // removes the plan, record, or native registration.
+      await rm(path.join(taskRoot, ".ai/tmp/task-resources.lock"));
+      await assert.rejects(
+        initExecution({ ...input, resume: local.executionId }),
+        { code: "RESOURCE_LOCK_BUSY" },
+      );
+      const wait = observeParentStoreWait(t);
+      try {
+        competingUpdate = updateManifest(local, () =>
+          assert.fail("Local mutation entered file cleanup"),
+        );
+        await Promise.race([
+          wait.waiting,
+          competingUpdate.then(() =>
+            assert.fail("Update finished during file cleanup"),
+          ),
+        ]);
+      } finally {
+        wait.restore();
+      }
+      competingInit = assert.rejects(initExecution(input));
+      git(app, "worktree", "remove", "--force", taskRoot);
+      await rm(path.join(f.workspace, localPlan));
+    },
+    { fileCleanup: true },
+  );
+  await competingInit;
+  await assert.rejects(competingUpdate, { code: "ENOENT" });
+  await assert.rejects(lstat(taskRoot), { code: "ENOENT" });
+  await assert.rejects(lstat(artifact(local)), { code: "ENOENT" });
+  assert.ok(await lstat(path.join(f.workspace, f.plan)));
+  assert.ok(await lstat(path.join(f.workspace, excludedPlan)));
+  assert.ok(
+    await f.docker.inspect(
+      "network",
+      excludedNetwork.object.id,
+      f.docker.provider,
+    ),
+  );
+  assert.equal(
+    git(app, "branch", "--list", "local-file-phase"),
+    "local-file-phase",
   );
 });
 

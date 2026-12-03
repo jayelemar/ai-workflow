@@ -22,6 +22,7 @@ import {
   readAllManifests,
   readManifest,
   readManifestUnlocked,
+  resourceStoreLocation,
   updateManifest,
   withResourceLock,
   writeManifestUnlocked,
@@ -77,6 +78,22 @@ async function fixture(t) {
 const artifact = (f) =>
   path.join(f.workspace, ".ai/artifacts/sample-task/resources.json");
 const clone = (value) => structuredClone(value);
+
+async function prepareLocalWorktree(f, coordination = false) {
+  const root = path.join(f.workspace, ".worktrees/sample-task");
+  const app = coordination ? path.join(root, "app") : root;
+  await mkdir(path.dirname(app), { recursive: true });
+  git(
+    path.join(f.workspace, "app"),
+    "worktree",
+    "add",
+    "-b",
+    "local-resources",
+    app,
+  );
+  await put(root, f.plan, "# Local copy of the task\n");
+  return root;
+}
 
 test("project labels persist without changing context and legacy records remain readable", async (t) => {
   const f = await fixture(t);
@@ -170,6 +187,85 @@ function entry(manifest, context, overrides = {}) {
     ...overrides,
   };
 }
+
+for (const coordination of [false, true]) {
+  test(`new ${coordination ? "coordination" : "single-repository"} worktree owns its resource record and resumes without parent writes`, async (t) => {
+    const f = await fixture(t);
+    const root = await prepareLocalWorktree(f, coordination);
+    const input = { ...f, root };
+    const manifestFile = artifact({ workspace: root });
+    const parentPlan = await readFile(path.join(f.workspace, f.plan), "utf8");
+    assert.equal((await resourceStoreLocation(f.workspace, f.plan)).root, root);
+    assert.deepEqual(await readAllManifests(f.workspace), []);
+    await assert.rejects(lstat(manifestFile), { code: "ENOENT" });
+    await assert.rejects(initExecution(f), /Use the prepared worktree/);
+    const context = await initExecution(input);
+    assert.deepEqual(Object.keys(context).sort(), [
+      "executionId",
+      "plan",
+      "workspace",
+    ]);
+    await updateManifest(context, (record) => {
+      record.executions[0].active = false;
+    });
+    assert.equal((await readManifest(context)).executions[0].active, false);
+    assert.deepEqual(
+      await initExecution({ ...input, resume: context.executionId }),
+      context,
+    );
+    const manifest = await readManifest(context);
+    assert.equal(manifest.executions[0].active, true);
+    assert.equal(manifest.executions[0].root, root);
+    assert.equal(
+      manifest.executions[0].repositories[0].root,
+      coordination ? path.join(root, "app") : root,
+    );
+    assert.deepEqual(await readAllManifests(f.workspace), [manifest]);
+    assert.match(
+      await readFile(path.join(root, f.plan), "utf8"),
+      new RegExp(manifest.taskId),
+    );
+    assert.equal(
+      await readFile(path.join(f.workspace, f.plan), "utf8"),
+      parentPlan,
+    );
+    await assert.rejects(lstat(artifact(f)), { code: "ENOENT" });
+    await put(
+      f.workspace,
+      path.relative(f.workspace, artifact(f)),
+      await readFile(manifestFile),
+    );
+    await assert.rejects(
+      readManifest(context),
+      /Conflicting parent and worktree/,
+    );
+    await rm(artifact(f));
+    await rm(manifestFile);
+    await assert.rejects(readAllManifests(f.workspace), /manifest is missing/);
+    await assert.rejects(initExecution(input), /manifest is missing/);
+    await rm(path.join(root, f.plan));
+    await mkdir(
+      path.join(path.dirname(manifestFile), `android-${randomUUID()}`),
+    );
+    await assert.rejects(readAllManifests(f.workspace), /manifest is missing/);
+  });
+}
+
+test("first local allocation waits out a possible parent initializer without opening a second store", async (t) => {
+  const f = await fixture(t);
+  const root = await prepareLocalWorktree(f);
+  await withResourceLock(f.workspace, async () => {
+    await assert.rejects(
+      initExecution({ ...f, root }),
+      /Source resource store is busy/,
+    );
+    await assert.rejects(lstat(artifact({ workspace: root })), {
+      code: "ENOENT",
+    });
+  });
+  const context = await initExecution({ ...f, root });
+  assert.equal((await readManifest(context)).executions[0].root, root);
+});
 
 test("main and native worktree executions share only the source manifest and resume exact identities", async (t) => {
   const f = await fixture(t);

@@ -4,9 +4,11 @@
 
 Track new disposable local resources for saved-plan execution in the main
 checkout or native worktrees. Use the original workspace's
-`.ai/scripts/resources/task-resources.mjs` helper; one canonical
-`<source-workspace>/.ai/artifacts/<plan-name>/resources.json` covers all of a
-plan's executions. This record grants no authority to adopt existing resources.
+`.ai/scripts/resources/task-resources.mjs` helper. One authoritative manifest at
+`.ai/artifacts/<plan-name>/resources.json` covers all of a plan's executions.
+The path is relative to the prepared task root for worktree-local plans and
+the original workspace for parent-backed plans. Resource ownership requires
+native provider evidence in addition to the manifest.
 Version 1 supports local Docker, iOS Simulator, and Android Emulator. Report
 unsupported providers and stop before allocating through them.
 Compose services delegated through `services.*.provider` are also unsupported,
@@ -14,15 +16,101 @@ even when a provider plugin is installed; reject them before any allocation.
 
 ## Worktree startup
 
-When the saved plan needs a tracked device or service, start the execution
-session with the source artifact directory, lock file, source plan, and
-plan-specific marker staging file writable. Shared workflow files, application
-source, unrelated task files, and source Git metadata stay read-only. Use the
-canonical source workspace and the existing prepared execution root.
+Start the session at the prepared task root, whether it is a native Git worktree
+or a coordination directory with child worktrees. With the local CLI's built-in
+permissions, start the ordinary session with:
+
+```bash
+rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":workspace"' --ask-for-approval on-request
+```
+
+Use the client's approved policy for custom or managed sessions. Preserve the
+client's configured approval reviewer. For existing parent-backed tasks that need
+tracked resources, use their [scoped startup](#existing-parent-backed-plans).
+Verify the effective workspace permissions and approval policy in the session
+that will execute the task. In the interactive CLI, check `/status` for the
+working directory and `/permissions` for the active permissions. Confirm that
+the prepared checkouts are writable and the original workspace is read-only,
+subject to the existing parent-backed exceptions. The nested workflow config at
+`.ai/.codex/config.toml` is part of the workflow checkout. The client's active
+policy determines access from the task root.
+
+When the original helper initializes the first resource, it verifies the source
+identity and Git registrations and writes the new worktree-local manifest, lock,
+and plan marker inside the task root.
+
+### Check Docker and loopback access
+
+From that same Codex session, run only the checks the plan requires. Finish them
+before initializing resource tracking or starting the affected tests. These
+checks also apply to browser-only tasks that need no tracked resources.
+
+- For local Docker, confirm that `docker` is available. Resolve the endpoint as
+  the resource helper does. A nonempty `DOCKER_HOST` takes precedence. Otherwise,
+  use `rtk docker context inspect --format '{{.Endpoints.docker.Host}}'` for
+  Docker's selected context, including a `DOCKER_CONTEXT` override. Require a
+  local Unix socket URI beginning `unix:///` and keep credentials out of logs.
+  Probe that exact socket with
+  `rtk docker --host '<local-socket-uri>' version --format '{{.Server.Version}}'`
+  and keep the same Docker settings for provisioning. A server version and exit
+  status zero confirm connectivity. An absent CLI requires an installed Docker
+  client. A stopped or nonlocal daemon requires a running local engine and a
+  local context or socket.
+- For local browser testing that needs a loopback bind, use the prepared Node
+  runtime after [toolchain readiness](../../.agents/skills/worktree-setup/references/toolchain-setup.md).
+  This command binds an ephemeral port, connects to it, then closes the listener:
+
+  ```bash
+  rtk proxy node --input-type=module <<'NODE'
+  import { createServer, connect } from "node:net";
+
+  const server = createServer((socket) => socket.end());
+  server.listen(0, "127.0.0.1");
+  server.once("listening", () => {
+    const client = connect(server.address().port, "127.0.0.1");
+    client.setTimeout(3000, () => client.destroy(new Error("Loopback connection timed out")));
+    client.once("end", () => server.close());
+  });
+  NODE
+  ```
+
+  A successful exit confirms bind and connect. A denied bind needs approval to
+  listen on `127.0.0.1`. A denied connection needs loopback connection access.
+
+If a probe is denied by the sandbox, request approval for that specific command
+and retry it from the same session. Record whether it succeeded under the
+baseline or with approval. An approved command can run outside the sandbox, and
+later commands still follow the client's approval policy. Scope requests to the
+exact command and task directory. Before approving a Docker allocation, inspect
+its resolved host mounts, including Compose named volumes that bind a host path
+through `driver_opts` (`device` with a bind option). Resolve symlinks in host
+paths before checking containment. Keep writable host mounts inside the prepared
+task. For any mount outside the task, verify that the canonical host source
+already exists and require read-only access. Use Compose long syntax with
+`bind.create_host_path: false` for a direct bind mount and
+`volume.nocopy: true` on every attachment of a bind-backed named volume. Verify
+the equivalent protections when another supported Docker interface configures
+the mount. Stop before requesting approval if the source path or the required
+settings cannot be verified. Apply the usual command approval policy for device
+access too.
+
+If a required check still fails, stop before `init` or the affected test. Name
+the blocked permission, such as the selected Docker Unix socket, loopback bind,
+or command escalation. If the client or managed policy disallows the needed
+approval, ask the administrator for that specific access or resume with a client
+and policy already approved for it. Use the saved plan and the same task root
+for recovery.
+
+### Existing parent-backed plans
+
+The existing source manifest or marker keeps the plan on its original storage
+path. Use the scoped startup below when that plan's worktree needs a tracked
+device or service. It grants writes to the source artifact directory, lock,
+source plan, and marker staging file. Shared workflow files, application source,
+unrelated task files, and source Git metadata stay read-only.
 
 - For the local Codex CLI using the built-in workspace permissions, run the
-  original helper's scoped launcher in the operator terminal. The worktree
-  setup handoff includes this command in the first tmux pane when needed.
+  original helper's scoped launcher in the operator terminal.
 
   ```bash
   rtk proxy fnm exec --using=22.23.1 -- node '<source-workspace>/.ai/scripts/resources/task-resources.mjs' launch-codex --workspace '<source-workspace>' --plan '.ai/plans/<plan-name>.md' --root '<task-root>'
@@ -95,13 +183,16 @@ canonical source workspace and the existing prepared execution root.
   as shell code. Keep this context throughout execution. Invalid supplied context
   fails closed; do not unset it to bypass a failure. Context identifies ownership;
   it does not instrument tools that create resources internally.
-- Run the original helper even from task-local execution. Do not create, copy,
-  hand-edit, or fall back to a worktree-local resource manifest. The narrow source
-  write exception covers only the canonical resource artifact (including
-  helper-owned Android data beneath it), its temporary source-workspace
-  coordination lock, and the helper's source-plan marker
-  `<!-- task-resources: UUID -->` and staging file. Stop before allocation if
-  those writes are unavailable.
+- Run the original helper from task-local execution. It selects the record from
+  the original workspace, source plan, and verified task root. The worktree-local
+  manifest, private Android data, lock, and marker stay in the task root. The
+  parent-backed path keeps its existing source artifact, lock, and marker. Use
+  `$cleanup-worktree` for worktrees that own resources so their records remain
+  available through provider teardown. Manual removal can erase the ownership
+  evidence needed to recover external resources. Do not copy or hand-edit records,
+  or infer ownership from a provider name. If a known record is missing or two
+  stores claim the same plan, preserve the evidence and stop before allocation
+  or deletion.
 - Provision through the original `.ai` helper. It requires its own installed
   dependencies and the chosen local provider CLI, independently of any application
   package, framework, test SDK, directory name, or environment-variable convention.
@@ -235,7 +326,7 @@ canonical source workspace and the existing prepared execution root.
   left by an interrupted write. Preserve both while their ownership is unclear.
   Preserve the last valid JSON on write failure. Do not hand-edit records to
   force cleanup or provision through a substitute manifest.
-- A source-plan resource marker with a missing artifact is a blocker, as are
+- A resource marker with a missing artifact is a blocker, as are
   malformed records, changed provider identities, unavailable providers,
   conflicting use, unsafe paths, and unresolved allocations. Tool absence is
   not proof of resource absence. Restore or resolve the original evidence, then
@@ -272,10 +363,10 @@ canonical source workspace and the existing prepared execution root.
   Keep the exact returned preview for confirmed cleanup; changed evidence
   requires a fresh preview and confirmation.
 
-- Verify init/resume writes only the canonical artifact, marker and staging
-  file, and temporary lock; main and
-  worktree executions have distinct UUIDs and isolated resources; child commands
-  receive the context; cleanup refuses active executions; and cancellation
-  mutates nothing. Mocked tests do not prove actual provider deletion.
+- Verify init/resume writes only to the selected store's artifact, marker and
+  staging file, and lock. Verify distinct execution UUIDs, inherited child
+  context, read-only inventory, unchanged cancellation, and refusal of active
+  executions. Verify native absence before removing a worktree-local record.
+  Mocked tests do not prove actual provider deletion.
 - The [README verification map](../../README.md#task-resource-verification-map)
   names maintained commands, states, prerequisites, and known evidence gaps.
