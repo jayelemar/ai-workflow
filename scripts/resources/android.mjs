@@ -92,14 +92,15 @@ async function readRegularFile(target) {
   }
 }
 
-function artifactDirectory({ workspace, plan }) {
+function artifactDirectory({ workspace, plan }, artifact) {
+  if (artifact !== undefined) return AbsolutePathSchema.parse(artifact);
   return path.dirname(
     artifactPath(AbsolutePathSchema.parse(workspace), PlanSchema.parse(plan)),
   );
 }
 
-function resourcePaths(entry, context) {
-  const artifact = artifactDirectory(context);
+function resourcePaths(entry, context, storeArtifact) {
+  const artifact = artifactDirectory(context, storeArtifact);
   const id = ContextSchema.shape.executionId.parse(entry.id);
   const { name } = AndroidLocatorSchema.parse(entry.locator);
   const root = path.join(artifact, `android-${id}`);
@@ -308,14 +309,15 @@ export class AndroidProvider {
 
   async verifyMounts({ workspace, artifact, root }) {
     const mounts = await this.mountedPaths();
-    const artifacts = path.dirname(artifact);
-    const privatePaths = new Set([
-      workspace,
-      path.dirname(artifacts),
-      artifacts,
-      artifact,
-      root,
-    ]);
+    if (!artifact.startsWith(workspace + path.sep))
+      throw new Error("Android AVD artifact is outside the source workspace");
+    const privatePaths = new Set([workspace, root]);
+    for (
+      let directory = artifact;
+      directory !== workspace;
+      directory = path.dirname(directory)
+    )
+      privatePaths.add(directory);
     if (
       mounts.some(
         (mounted) =>
@@ -328,12 +330,12 @@ export class AndroidProvider {
       );
   }
 
-  async validateConfiguration(configuration, provider, context) {
+  async validateConfiguration(configuration, provider, context, artifact) {
     const { deviceProfile, systemImage } =
       AndroidConfigurationSchema.parse(configuration);
     await this.verifyMounts({
       workspace: context.workspace,
-      artifact: artifactDirectory(context),
+      artifact: artifactDirectory(context, artifact),
     });
     const packagePath = path.join(
       provider.sdkRoot,
@@ -352,8 +354,8 @@ export class AndroidProvider {
       throw new Error("Requested Android device profile is not installed");
   }
 
-  async create(entry, context) {
-    const paths = resourcePaths(entry, context);
+  async create(entry, context, storeArtifact) {
+    const paths = resourcePaths(entry, context, storeArtifact);
     const { artifact, root, home, data } = paths;
     if (!(await directory(artifact)))
       throw new Error("Missing Android task artifact");
@@ -385,15 +387,15 @@ export class AndroidProvider {
       ],
       home,
     );
-    const status = await this.verify(entry, context);
+    const status = await this.verify(entry, context, storeArtifact);
     if (!status.configured)
       throw new Error(
         "Android AVD creation was incomplete; reconcile its ownership evidence",
       );
   }
 
-  async storage(entry, context) {
-    const paths = resourcePaths(entry, context);
+  async storage(entry, context, storeArtifact) {
+    const paths = resourcePaths(entry, context, storeArtifact);
     const { artifact, root, home, data } = paths;
     if (!(await directory(artifact)))
       throw new Error("Missing Android task artifact");
@@ -536,9 +538,9 @@ export class AndroidProvider {
     };
   }
 
-  async verify(entry, context) {
+  async verify(entry, context, artifact) {
     await this.verifyIdentity(entry.provider);
-    const storage = await this.storage(entry, context);
+    const storage = await this.storage(entry, context, artifact);
     const runtime = await this.runtime(entry, storage);
     if (!storage.present && runtime.running)
       throw new Error("Android emulator is running without its recorded data");
@@ -546,15 +548,15 @@ export class AndroidProvider {
     return { state: "present", configured: storage.configured, ...runtime };
   }
 
-  async boot(entry, context, { expectRunning = false } = {}) {
-    const current = await this.verify(entry, context);
+  async boot(entry, context, { expectRunning = false, artifact } = {}) {
+    const current = await this.verify(entry, context, artifact);
     verifyAndroidAvailability(current, { expectRunning });
     if (!current.configured)
       throw new Error(
         "Android AVD is incomplete; reconcile its ownership evidence",
       );
     if (current.booted) return current.serial;
-    const { home, data } = resourcePaths(entry, context);
+    const { home, data } = resourcePaths(entry, context, artifact);
     const stopped = current.running
       ? () => false
       : this.start(
@@ -592,11 +594,11 @@ export class AndroidProvider {
     throw timeout;
   }
 
-  async remove(entry, context) {
-    const status = await this.verify(entry, context);
+  async remove(entry, context, artifact) {
+    const status = await this.verify(entry, context, artifact);
     if (status.state === "absent") return;
     verifyAndroidShutdown(status);
-    const { home, data } = resourcePaths(entry, context);
+    const { home, data } = resourcePaths(entry, context, artifact);
     if (status.running) {
       // Recheck identity and instrumentation in the guest immediately before poweroff.
       const shutdown = await this.command(entry.provider, "adb", [
@@ -617,7 +619,7 @@ export class AndroidProvider {
         await timers.setTimeout(250);
       }
     }
-    await this.storage(entry, context);
+    await this.storage(entry, context, artifact);
     // Keep the proof beside the native data so interrupted removal can retry.
     await rm(home, { recursive: true, force: true });
   }

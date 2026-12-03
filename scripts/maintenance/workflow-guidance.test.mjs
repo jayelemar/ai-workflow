@@ -396,9 +396,9 @@ test("workflow cleanup inventories, scopes, confirms, and preserves branches", a
     /missing task root does not block source-record cleanup/,
     /Retain every Git branch/,
     /Never\s+substitute global `cleanup:local`/,
-    /withResourceLock\(sourceWorkspace, async/,
+    /withSelectionResourceLocks\(sourceWorkspace, selectedPlans, callback, \{ fileCleanup: true \}\)/,
     /verifyFileCleanupUnlocked\(originalPreview, cleanupResult\)/,
-    /Hold this one lock throughout steps 4–8/,
+    /Hold the selected locks throughout steps 4–8/,
     /Do not remove any source plan or record until worktree\/task-root removal\s+succeeds for every selected plan/,
     /Never claim completion with a listed target remaining\s+or a required postcondition unverified/,
   ])

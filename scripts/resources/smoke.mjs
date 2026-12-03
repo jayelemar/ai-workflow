@@ -8,6 +8,7 @@ import {
   mkdir,
   readdir,
   realpath,
+  rm,
   stat,
   writeFile,
 } from "node:fs/promises";
@@ -26,12 +27,19 @@ import { AndroidProvider } from "./android.mjs";
 import { ResourceManager } from "./manager.mjs";
 import { disposeDockerAllocations } from "./disposal.mjs";
 import { AndroidConfigurationSchema, ContextSchema } from "./schema.mjs";
-import { initExecution, readAllManifests, readManifest } from "./store.mjs";
+import {
+  artifactPath,
+  initExecution,
+  readAllManifests,
+  readManifest,
+  withSelectionResourceLocks,
+} from "./store.mjs";
 import { runCLI } from "./task-resources.mjs";
 
 const execute = promisify(execFile);
 const selectedPlan = ".ai/plans/selected-task.md";
 const excludedPlan = ".ai/plans/excluded-task.md";
+const mainPlan = ".ai/plans/main-task.md";
 const postgres = "postgres:18.6-bookworm";
 const mailpit = "axllent/mailpit:v1.27.8";
 const seaweed = "chrislusf/seaweedfs:4.53";
@@ -47,6 +55,9 @@ function options(argv) {
     } else if (flag === "--ports-only") {
       if (result.portsOnly) throw new Error("Duplicate ports-only option");
       result.portsOnly = true;
+    } else if (flag === "--network-only") {
+      if (result.networkOnly) throw new Error("Duplicate network-only option");
+      result.networkOnly = true;
     } else if (flag === "--recovery-only") {
       if (result.recoveryOnly)
         throw new Error("Duplicate recovery-only option");
@@ -68,9 +79,14 @@ function options(argv) {
   if (!result.provider) throw new Error("Select --docker, --ios or --android");
   ContextSchema.shape.executionId.parse(result["--fixture-id"]);
   result["--fixture-id"] = result["--fixture-id"].toLowerCase();
-  if (result.portsOnly && result.recoveryOnly)
+  const dockerChecks = [
+    result.portsOnly,
+    result.recoveryOnly,
+    result.networkOnly,
+  ].filter(Boolean);
+  if (dockerChecks.length > 1)
     throw new Error("Select only one focused Docker smoke mode");
-  if (result.provider !== "docker" && (result.portsOnly || result.recoveryOnly))
+  if (result.provider !== "docker" && dockerChecks.length)
     throw new Error("Focused Docker checks require Docker");
   if (
     result.provider !== "android" &&
@@ -120,7 +136,11 @@ async function git(directory, ...args) {
   }
 }
 
-async function workspaceFixture(fixtureId, onCreated) {
+async function workspaceFixture(
+  fixtureId,
+  onCreated,
+  { localWorktree = false } = {},
+) {
   const workspace = await mkdtemp(
     path.join(
       await realpath(os.tmpdir()),
@@ -153,6 +173,13 @@ async function workspaceFixture(fixtureId, onCreated) {
       "Disposable smoke fixture",
     );
   }
+  if (localWorktree)
+    await writeFile(path.join(workspace, mainPlan), "# Disposable main task\n");
+  const root = await initExecution({
+    workspace,
+    plan: localWorktree ? mainPlan : selectedPlan,
+    projectName: "Resource Smoke",
+  });
   const worktreeRoot = path.join(workspace, ".worktrees", "selected-task");
   await mkdir(worktreeRoot, { recursive: true });
   await git(
@@ -163,13 +190,12 @@ async function workspaceFixture(fixtureId, onCreated) {
     "smoke-worktree",
     path.join(worktreeRoot, "app"),
   );
-  // A task-local workflow directory must never receive a substitute manifest.
-  await mkdir(path.join(worktreeRoot, ".ai"));
-  const root = await initExecution({
-    workspace,
-    plan: selectedPlan,
-    projectName: "Resource Smoke",
-  });
+  await mkdir(path.join(worktreeRoot, ".ai/plans"), { recursive: true });
+  if (localWorktree)
+    await writeFile(
+      path.join(worktreeRoot, selectedPlan),
+      "# Selected disposable task\n",
+    );
   const worktree = await initExecution({
     workspace,
     plan: selectedPlan,
@@ -181,9 +207,23 @@ async function workspaceFixture(fixtureId, onCreated) {
     projectName: "Resource Smoke",
   });
   assert.notEqual(root.executionId, worktree.executionId);
-  assert.equal((await readAllManifests(workspace)).length, 2);
-  assert.equal((await readManifest(root)).executions.length, 2);
-  return { workspace, app, worktreeRoot, root, worktree, excluded };
+  assert.equal(
+    (await readAllManifests(workspace)).length,
+    localWorktree ? 3 : 2,
+  );
+  assert.equal(
+    (await readManifest(root)).executions.length,
+    localWorktree ? 1 : 2,
+  );
+  return {
+    workspace,
+    app,
+    worktreeRoot,
+    root,
+    worktree,
+    excluded,
+    localWorktree,
+  };
 }
 
 async function withContext(context, operation) {
@@ -195,6 +235,75 @@ async function withContext(context, operation) {
     if (previous === undefined) delete process.env.TASK_RESOURCES_CONTEXT;
     else process.env.TASK_RESOURCES_CONTEXT = previous;
   }
+}
+
+async function removeLocalFixture(fixture, manager, preview, result) {
+  const { workspace, worktreeRoot, app } = fixture;
+  assert.equal(
+    preview.stores.find(({ plan }) => plan === selectedPlan).root,
+    worktreeRoot,
+  );
+  await withSelectionResourceLocks(
+    workspace,
+    preview.plans,
+    async () => {
+      await manager.verifyFileCleanupUnlocked(preview, result);
+      await git(app, "worktree", "remove", path.join(worktreeRoot, "app"));
+      await rm(worktreeRoot, { recursive: true });
+      await rm(path.join(workspace, selectedPlan));
+    },
+    { fileCleanup: true },
+  );
+  await assert.rejects(stat(worktreeRoot), { code: "ENOENT" });
+  await assert.rejects(stat(artifactPath(workspace, selectedPlan)), {
+    code: "ENOENT",
+  });
+}
+
+async function dockerNetworkSmoke(fixture) {
+  const { root, worktree, excluded, workspace, worktreeRoot } = fixture;
+  const manager = new ResourceManager();
+  const selected = await withContext(worktree, () => startDockerNetwork());
+  const unselected = await withContext(excluded, () => startDockerNetwork());
+  const provider = await manager.docker.identity();
+  const record = artifactPath(worktreeRoot, selectedPlan);
+  assert.ok(await stat(record));
+  await assert.rejects(stat(artifactPath(workspace, selectedPlan)), {
+    code: "ENOENT",
+  });
+  for (const context of [root, worktree, excluded])
+    await manager.release(context);
+  const preview = await manager.inventory(workspace, [mainPlan, selectedPlan]);
+  assert.equal(preview.resources[0].entry.locator.id, selected.getId());
+  assert.equal((await manager.cleanup(preview, "CANCEL")).cancelled, true);
+  assert.deepEqual(
+    await manager.inventory(workspace, [mainPlan, selectedPlan]),
+    preview,
+  );
+  const result = await manager.cleanup(preview, "PROCEED_CLEAN_UP");
+  assert.equal(
+    await manager.docker.inspect("network", selected.getId(), provider),
+    null,
+  );
+  assert.ok(
+    await manager.docker.inspect("network", unselected.getId(), provider),
+  );
+  await removeLocalFixture(fixture, manager, preview, result);
+  const excludedPreview = await manager.inventory(workspace, [excludedPlan]);
+  await manager.cleanup(excludedPreview, "PROCEED_CLEAN_UP");
+  assert.equal(
+    await manager.docker.inspect("network", unselected.getId(), provider),
+    null,
+  );
+  return {
+    nativeIds: { selected: selected.getId(), excluded: unselected.getId() },
+    checks: {
+      cancel: true,
+      mixedCleanup: true,
+      excludedSurvivedSelection: true,
+      localRecordRemovedLast: true,
+    },
+  };
 }
 
 function labelArgs(labels) {
@@ -1025,10 +1134,8 @@ async function installedAndroidImages(sdkRoot) {
   return packages;
 }
 
-async function androidSmoke(
-  { workspace, root, worktree, excluded },
-  configuration,
-) {
+async function androidSmoke(fixture, configuration) {
+  const { workspace, root, worktreeRoot, worktree, excluded } = fixture;
   const android = new AndroidProvider();
   const manager = new ResourceManager({ android });
   const provider = await android.identity();
@@ -1113,6 +1220,15 @@ async function androidSmoke(
   assert.equal(record.resources.length, 1);
   assert.equal(record.resources[0].executionId, worktree.executionId);
   const [{ id }] = record.resources;
+  const nativeRoot = path.join(
+    path.dirname(artifactPath(worktreeRoot, selectedPlan)),
+    `android-${id}`,
+  );
+  assert.ok(await stat(path.join(nativeRoot, "android-owner.json")));
+  assert.ok(await stat(path.join(nativeRoot, "avd", `${locator.name}.avd`)));
+  await assert.rejects(stat(artifactPath(workspace, selectedPlan)), {
+    code: "ENOENT",
+  });
   for (const context of [root, worktree, excluded])
     await manager.release(context);
   const resumed = await manager.resumeExecution({
@@ -1128,10 +1244,9 @@ async function androidSmoke(
   assert.equal(preview.resources[0].serial, locator.serial);
   assert.equal((await manager.cleanup(preview, "CANCEL")).cancelled, true);
   assert.deepEqual(await manager.inventory(workspace, [selectedPlan]), preview);
-  assert.deepEqual(
-    (await manager.cleanup(preview, "PROCEED_CLEAN_UP")).removed,
-    [id],
-  );
+  const result = await manager.cleanup(preview, "PROCEED_CLEAN_UP");
+  assert.deepEqual(result.removed, [id]);
+  await assert.rejects(stat(path.join(nativeRoot, "avd")), { code: "ENOENT" });
   assert.equal(
     (await manager.inventory(workspace, [selectedPlan])).resources[0].state,
     "absent",
@@ -1151,6 +1266,7 @@ async function androidSmoke(
     throw new Error(
       "Installed Android SDK image inventory changed during the smoke",
     );
+  await removeLocalFixture(fixture, manager, preview, result);
   return {
     nativeIds: [{ kind: "android-emulator", ...locator }],
     preserved: {
@@ -1166,6 +1282,7 @@ async function androidSmoke(
       proceed: true,
       selectedAbsent: true,
       sdkImagesPreserved: true,
+      localRecordRemovedLast: true,
     },
   };
 }
@@ -1178,6 +1295,7 @@ try {
   if (!configuration) {
     console.log(`Explicit disposable native resource smoke (never run by default tests).
 Docker: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --fixture-id UUID
+Docker worktree-local network: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --network-only --fixture-id UUID
 Docker port isolation: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --ports-only --fixture-id UUID
 Docker interrupted startup: rtk proxy node .ai/scripts/resources/smoke.mjs --docker --recovery-only --fixture-id UUID
 iOS: rtk proxy node .ai/scripts/resources/smoke.mjs --ios --fixture-id UUID --device-type <installed-device-type> --runtime <installed-iOS-runtime>
@@ -1194,20 +1312,27 @@ Evidence is retained in a temporary canonical workspace, including on failure.`)
       (workspace) => {
         fixture = { workspace };
       },
+      {
+        localWorktree:
+          configuration.provider === "android" || configuration.networkOnly,
+      },
     );
     const result =
       configuration.provider === "docker"
-        ? configuration.recoveryOnly
-          ? await dockerRecoverySmoke(fixture)
-          : configuration.portsOnly
-            ? await dockerPortSmoke(fixture)
-            : await dockerSmoke(fixture, configuration["--fixture-id"])
+        ? configuration.networkOnly
+          ? await dockerNetworkSmoke(fixture)
+          : configuration.recoveryOnly
+            ? await dockerRecoverySmoke(fixture)
+            : configuration.portsOnly
+              ? await dockerPortSmoke(fixture)
+              : await dockerSmoke(fixture, configuration["--fixture-id"])
         : configuration.provider === "ios"
           ? await iosSmoke(fixture, configuration)
           : await androidSmoke(fixture, configuration);
     if (
       configuration.provider === "docker" &&
       !configuration.portsOnly &&
+      !configuration.networkOnly &&
       !configuration.recoveryOnly
     ) {
       composeRecovery = { fixtureId: randomUUID(), evidence: null };
@@ -1228,7 +1353,9 @@ Evidence is retained in a temporary canonical workspace, including on failure.`)
       { code: "ENOENT" },
     );
     assert.ok(await stat(fixture.app));
-    assert.ok(await stat(path.join(fixture.worktreeRoot, "app")));
+    if (fixture.localWorktree)
+      await assert.rejects(stat(fixture.worktreeRoot), { code: "ENOENT" });
+    else assert.ok(await stat(path.join(fixture.worktreeRoot, "app")));
     const branches = await git(
       fixture.app,
       "branch",

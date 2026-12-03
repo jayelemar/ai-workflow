@@ -128,9 +128,9 @@ After context selection and every repository and context preflight pass:
    source identity in the handoff under
    [Task Resources](../../../instructions/shared/task-resources.md); the future
    execution initializes only immediately before its first resource allocation.
-   If the plan requires tracked resources, include the startup write check
-   and the scoped launch procedure in the handoff. Setup makes no access
-   claim for a future execution session.
+   New worktree plans start with ordinary worktree permissions. Include the
+   scoped startup procedure only for an existing parent-backed plan that
+   needs tracked resources. Setup makes no access claim for a future session.
 
 If any creation, copy, or verification fails after mutation begins, preserve
 partial state and stop. Do not roll back, mutate sources, or clean up.
@@ -147,18 +147,14 @@ path mapping for every repository, even for one repository. Never refer to paths
 "reported above." Include relevant source-work limitations from verification.
 Include the canonical absolute original workspace, exact source-relative plan,
 and absolute original helper path. Require task-local execution to use that
-original helper and its canonical record, never the copied `.ai` artifact; it
-initializes immediately before the first resource and passes its exact JSON
+original helper. It initializes immediately before the first resource and passes its exact JSON
 context to every resource-creating child. Include the resolved source project
 label and require `init --project-name` to receive it, preserving any already
-recorded label under Task Resources. This permits only the source resource
-artifact, temporary lock, and helper-owned source-plan marker writes described
-in [Task Resources](../../../instructions/shared/task-resources.md), with no
-source code edits. If that write is unavailable, stop before allocation.
-For tasks that need tracked resources, run the original helper's `check-writes`
-at execution startup with the resolved source workspace, source plan, and
-execution root. Follow the client-specific launch and recovery procedure in
-[Worktree startup](../../../instructions/shared/task-resources.md#worktree-startup).
+recorded label under Task Resources. Keep new resource records under the task
+root and the original workspace read-only throughout execution. For an existing
+parent-backed plan that needs resources, include `check-writes` at startup with
+the exact source workspace, source plan, and execution root. Follow the
+[parent-backed startup procedure](../../../instructions/shared/task-resources.md#existing-parent-backed-plans).
 Require the toolchain readiness reference before development in each prepared
 checkout. Execution owns application validation. Require
 [Hook verification](../../../instructions/shared/delivery-hygiene.md#hook-verification)
@@ -166,7 +162,7 @@ before commits or pushes in the execution handoff.
 For controlled work, require the plan's independent final review before finishing:
 
 ```text
-/goal Implement <task-root>/.ai/plans/<plan-name>.md. Use these prepared worktrees for all plan-owned edits: <repository-id>=<absolute-worktree-path> (repeat for every repository). Before development in each prepared checkout, follow .ai/.agents/skills/worktree-setup/references/toolchain-setup.md. Preserve the plan's boundaries, keep it updated, run every required validation, and finish only when its definition of done is proven. Original workspace: <source-workspace>; source plan: .ai/plans/<plan-name>.md; source project label: <source-project-label>. If the plan needs tracked resources, run the original helper's check-writes at startup using <source-workspace>/.ai/scripts/resources/task-resources.mjs, --workspace '<source-workspace>', --plan '.ai/plans/<plan-name>.md', and --root '<task-root>'. Follow .ai/instructions/shared/task-resources.md#worktree-startup for the scoped launcher and recovery. Initialize only before the first allocation, adding --project-name '<source-project-label>' and preserving any recorded label. Pass its exact TASK_RESOURCES_CONTEXT JSON to every resource-creating child. Use the original helper and canonical source artifact, never a copied .ai resource record. Only its resource artifact, temporary lock, and helper-owned source-plan marker writes may occur outside the worktrees; stop before allocation if unavailable. Verify hooks before commits or pushes following .ai/instructions/shared/delivery-hygiene.md#hook-verification. Implementation and Goal execution have not started; delivery requires separate explicit authorization.
+/goal Implement <task-root>/.ai/plans/<plan-name>.md. Use these prepared worktrees for all plan-owned edits: <repository-id>=<absolute-worktree-path> (repeat for every repository). Before development in each prepared checkout, follow .ai/.agents/skills/worktree-setup/references/toolchain-setup.md. Preserve the plan's boundaries, keep it updated, run every required validation, and finish only when its definition of done is proven. Original workspace: <source-workspace>. Source plan: .ai/plans/<plan-name>.md. Source project label: <source-project-label>. If the plan needs tracked resources, follow .ai/instructions/shared/task-resources.md#worktree-startup. Invoke the original helper at <source-workspace>/.ai/scripts/resources/task-resources.mjs using --workspace '<source-workspace>', --plan '.ai/plans/<plan-name>.md', and --root '<task-root>'. Initialize only before the first allocation, adding --project-name '<source-project-label>' and preserving any recorded label. Pass its exact TASK_RESOURCES_CONTEXT JSON to every resource-creating child. New resource records stay under the task root and use ordinary worktree permissions. Verify hooks before commits or pushes following .ai/instructions/shared/delivery-hygiene.md#hook-verification. Delivery requires separate explicit authorization.
 ```
 
 The second block is the single two-pane launcher below, printed without starting
@@ -174,8 +170,8 @@ it. Use plain `tmux`, without an RTK prefix or wrapper. Keep both panes at the
 task root, the 67% horizontal split, and one session for multiple repositories.
 Single-repository commands run directly at the root; multiple-repository commands
 must explicitly select or enter the intended child by repository ID.
-When the plan explicitly needs tracked resources, start the new local Codex CLI
-session in the first pane by inserting the following arguments after
+For an existing parent-backed plan that needs tracked resources, start the
+scoped local Codex CLI session in the first pane by inserting these arguments after
 `-c '<task-root>'` and before the first `\;` in the launcher below.
 Use `-- rtk proxy fnm exec --using=22.23.1 -- node '<source-workspace>/.ai/scripts/resources/task-resources.mjs' launch-codex --workspace '<source-workspace>' --plan '.ai/plans/<plan-name>.md' --root '<task-root>'`
 as separate arguments. The second pane remains a shell. For a custom or
