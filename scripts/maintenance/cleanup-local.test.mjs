@@ -601,13 +601,15 @@ for (const args of [[], ["--apply"]]) {
   });
 
   test(`${args.length ? "apply" : "preview"} preserves the resource lock independently of its contents`, async () => {
-    for (const lockType of ["empty", "populated", "dangling-link"]) {
+    for (const lockType of ["file", "empty", "populated", "dangling-link"]) {
       await withFixture(async (fixture) => {
         const temporary = path.join(fixture.workflowDirectory, "tmp");
         const lock = path.join(temporary, "task-resources.lock");
         await mkdir(temporary);
         if (lockType === "dangling-link") {
           await symlink("missing-lock", lock);
+        } else if (lockType === "file") {
+          await writeFile(lock, "holder\n");
         } else {
           await mkdir(lock);
           if (lockType === "populated") {
@@ -640,6 +642,9 @@ for (const args of [[], ["--apply"]]) {
             await readFile(path.join(lock, "nested", "holder.json"), "utf8"),
             "holder\n",
           );
+        }
+        if (lockType === "file") {
+          assert.equal(await readFile(lock, "utf8"), "holder\n");
         }
         if (args.length) {
           assert.deepEqual(await readdir(temporary), ["task-resources.lock"]);

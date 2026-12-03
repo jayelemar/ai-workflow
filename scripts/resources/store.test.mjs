@@ -590,9 +590,7 @@ test("one workspace lock times out without stealing busy or stale owner evidence
   const context = await initExecution(f);
   await withResourceLock(f.workspace, async () => {
     const lock = path.join(f.workspace, ".ai/tmp/task-resources.lock");
-    const owner = JSON.parse(
-      await readFile(path.join(lock, "owner.json"), "utf8"),
-    );
+    const owner = JSON.parse(await readFile(lock, "utf8"));
     assert.equal(owner.pid, process.pid);
     assert.ok(owner.hostname);
     assert.ok(owner.startedAt);
@@ -605,10 +603,7 @@ test("one workspace lock times out without stealing busy or stale owner evidence
       withResourceLock(f.workspace, () => {}, { waitMs: 0 }),
       { code: "RESOURCE_LOCK_BUSY" },
     );
-    assert.deepEqual(
-      JSON.parse(await readFile(path.join(lock, "owner.json"), "utf8")),
-      owner,
-    );
+    assert.deepEqual(JSON.parse(await readFile(lock, "utf8")), owner);
     assert.equal(
       (await readManifestUnlocked(context)).taskId,
       (await readManifest(context)).taskId,
@@ -703,6 +698,18 @@ test("legacy plans without a marker or JSON retain file-only semantics", async (
   );
 });
 
+test("a leftover marker staging file is preserved without starting an execution", async (t) => {
+  const f = await fixture(t);
+  const staging = path.join(
+    f.workspace,
+    ".ai/plans/.task-resources-sample-task.tmp",
+  );
+  await writeFile(staging, "preserve staging evidence");
+  await assert.rejects(initExecution(f), /marker staging path already exists/);
+  await assert.rejects(lstat(artifact(f)), { code: "ENOENT" });
+  assert.equal(await readFile(staging, "utf8"), "preserve staging evidence");
+});
+
 test("a source marker prevents lost JSON from being reinitialized or treated as a legacy plan", async (t) => {
   for (const removeDirectory of [false, true]) {
     const f = await fixture(t);
@@ -757,29 +764,15 @@ test("conflicting, duplicate, and malformed plan markers block reads and initial
 });
 
 test("resume repairs the marker after interruption between manifest and source-plan writes", async (t) => {
-  if (process.getuid?.() === 0) {
-    t.skip("permission denial cannot be induced as root");
-    return;
-  }
   const f = await fixture(t);
-  const directory = path.join(f.workspace, ".ai/plans");
-  const original = await readFile(path.join(f.workspace, f.plan), "utf8");
-  await chmod(directory, 0o500);
-  try {
-    await assert.rejects(initExecution(f), /EACCES|EPERM/);
-  } finally {
-    await chmod(directory, 0o700);
-  }
+  const source = path.join(f.workspace, f.plan);
+  const original = await readFile(source, "utf8");
+  const context = await initExecution(f);
+  // Reproduce the persisted state after the manifest commit and before the
+  // marker rename, without depending on which syscall the host denies.
+  await writeFile(source, original);
   const manifest = JSON.parse(await readFile(artifact(f), "utf8"));
-  assert.equal(
-    await readFile(path.join(f.workspace, f.plan), "utf8"),
-    original,
-  );
-  const context = {
-    workspace: f.workspace,
-    plan: f.plan,
-    executionId: manifest.executions[0].id,
-  };
+  assert.equal(manifest.executions[0].id, context.executionId);
   assert.equal(
     (await readManifest(context)).taskId,
     manifest.taskId,

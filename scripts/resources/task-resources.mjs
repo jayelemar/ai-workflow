@@ -3,15 +3,17 @@ import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { ZodError } from "zod";
-import { initExecution } from "./store.mjs";
+import { checkWorktreeResourceWrites, initExecution } from "./store.mjs";
 import { ResourceManager, environmentContext } from "./manager.mjs";
 import { ContextSchema, PlanSchema } from "./schema.mjs";
 import { trackedCompose, resolveComposeFiles } from "./compose.mjs";
 import { startDockerContainer, startDockerNetwork } from "./fixtures.mjs";
+import { launchCodexWorktree } from "./worktree-codex.mjs";
 
 const confirmationPrompt =
   "Type PROCEED_CLEAN_UP to clean up only the selected plans listed above, or CANCEL to stop.";
 const usage = `Task-owned local resources (new recorded resources only)
+  launch-codex | check-writes --workspace <original-workspace> --plan .ai/plans/<name>.md --root <prepared-worktree-root>
   init --workspace <original-workspace> --plan .ai/plans/<name>.md --root <execution-root> [--project-name <label>] [--resume <execution-UUID>]
   release | reconcile                          # use TASK_RESOURCES_CONTEXT
   ios-create --device-type <identifier> --runtime <identifier>
@@ -96,6 +98,22 @@ export async function runCLI(
   const [command, ...rest] = args;
   if (!command || command === "--help") {
     output(usage);
+    return;
+  }
+  if (command === "launch-codex" || command === "check-writes") {
+    const flags = options(rest, ["--workspace", "--plan", "--root"]);
+    if (!flags.workspace || !flags.root || flags.plan?.length !== 1)
+      throw new Error(
+        `${command} needs workspace, one source plan and prepared worktree root`,
+      );
+    const request = {
+      workspace: flags.workspace,
+      plan: flags.plan[0],
+      root: flags.root,
+    };
+    if (command === "launch-codex") return launchCodexWorktree(request);
+    await checkWorktreeResourceWrites(request);
+    output("Worktree resource write probes passed.");
     return;
   }
   if (command === "init") {
@@ -274,12 +292,16 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  runCLI().catch((error) => {
-    console.error(
-      error instanceof ZodError
-        ? "Invalid resource record or context; no further operations performed"
-        : error.message,
-    );
-    process.exitCode = 1;
-  });
+  runCLI()
+    .then((status) => {
+      if (status !== undefined) process.exitCode = status;
+    })
+    .catch((error) => {
+      console.error(
+        error instanceof ZodError
+          ? "Invalid resource record or context; no further operations performed"
+          : error.message,
+      );
+      process.exitCode = 1;
+    });
 }
