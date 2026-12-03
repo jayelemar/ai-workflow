@@ -9,7 +9,6 @@ import {
   readdir,
   realpath,
   rename,
-  rmdir,
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
@@ -26,6 +25,11 @@ import {
 } from "./schema.mjs";
 
 const execute = promisify(execFile);
+const exclusiveWrite =
+  constants.O_WRONLY |
+  constants.O_CREAT |
+  constants.O_EXCL |
+  constants.O_NOFOLLOW;
 const inside = (base, target) =>
   target === base || target.startsWith(`${base}${path.sep}`);
 const worktreePart = (target) => target.split(path.sep).includes(".worktrees");
@@ -128,16 +132,72 @@ export function artifactPath(workspace, plan) {
   );
 }
 
+const resourceLockPath = (workspace) =>
+  path.join(workspace, ".ai", "tmp", "task-resources.lock");
+
+const markerStagingPath = (workspace, plan) =>
+  path.join(
+    workspace,
+    ".ai",
+    "plans",
+    `.task-resources-${path.basename(plan, ".md")}.tmp`,
+  );
+
 async function ensureDirectory(directory) {
   await noSymlinks(directory, { missing: true });
   try {
-    await mkdir(directory, { mode: 0o700 });
+    if (!(await lstat(directory)).isDirectory())
+      fail("Resource directory is not a directory");
+    return;
   } catch (error) {
-    if (error.code !== "EEXIST") throw error;
+    if (error.code !== "ENOENT") throw error;
   }
+  await mkdir(directory, { mode: 0o700 }).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+  });
   await noSymlinks(directory);
   if (!(await lstat(directory)).isDirectory())
     fail("Resource directory is not a directory");
+}
+
+async function withPlanStagingFile(temporary, callback) {
+  const handle = await open(temporary, exclusiveWrite, 0o600).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+    throw new Error(
+      `Resource marker staging path already exists at ${temporary}; verify its owner before recovering it`,
+      { cause: error },
+    );
+  });
+  try {
+    const identity = await handle.stat();
+    const verify = () =>
+      verifyHeldFile(temporary, identity, "Resource marker staging file");
+    let published = false;
+    try {
+      return await callback(handle, async (destination) => {
+        await verify();
+        await rename(temporary, destination);
+        published = true;
+      });
+    } finally {
+      if (!published) {
+        await verify();
+        await unlink(temporary);
+      }
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+async function verifyHeldFile(file, identity, label) {
+  await noSymlinks(file, { missing: true });
+  const current = await lstat(file).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (!current || current.dev !== identity.dev || current.ino !== identity.ino)
+    fail(`${label} changed while held; verify its current owner`);
 }
 
 async function readBytesBounded(file, description = "Resource manifest") {
@@ -211,48 +271,35 @@ function checkPlanMarker(taskId, manifest, plan) {
     fail("Source plan task resource marker does not match manifest ownership");
 }
 
-async function ensurePlanMarker(workspace, plan, taskId) {
+async function saveExecutionAndMarkPlan(
+  workspace,
+  plan,
+  taskId,
+  saveExecution,
+) {
   const record = await sourcePlanRecord(workspace, plan);
   if (record.taskId) {
     checkPlanMarker(record.taskId, { taskId }, plan);
-    return;
+    return saveExecution();
   }
   const suffix = `${record.bytes.length && record.bytes.at(-1) !== 10 ? "\n" : ""}\n<!-- task-resources: ${taskId} -->\n`;
   const bytes = Buffer.concat([record.bytes, Buffer.from(suffix)]);
   if (bytes.length > MAX_MANIFEST_BYTES) fail("Source plan exceeds 2 MB limit");
   const mode = (await lstat(record.source)).mode & 0o777;
-  const temporary = path.join(
-    path.dirname(record.source),
-    `.task-resources-${randomUUID()}.tmp`,
-  );
-  let handle;
-  try {
-    handle = await open(
-      temporary,
-      constants.O_WRONLY |
-        constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
+  const temporary = markerStagingPath(workspace, plan);
+  await withPlanStagingFile(temporary, async (handle, publish) => {
     await handle.writeFile(bytes);
     await handle.chmod(mode);
     await handle.sync();
-    await handle.close();
-    handle = null;
+    await saveExecution();
     const current = await sourcePlanRecord(workspace, plan);
     if (!current.bytes.equals(record.bytes))
       fail(
         "Source plan changed while adding its task resource marker; retry initialization",
       );
     await noSymlinks(record.source);
-    await rename(temporary, record.source);
-  } finally {
-    if (handle) await handle.close();
-    await unlink(temporary).catch((error) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-  }
+    await publish(record.source);
+  });
 }
 
 async function expectedPlans(workspace) {
@@ -420,14 +467,14 @@ export async function withResourceLock(
   if (!Number.isFinite(waitMs) || waitMs < 0)
     fail("Resource lock wait must be a finite nonnegative number");
   await validateWorkspace(workspace);
-  const temporary = path.join(workspace, ".ai", "tmp");
-  await ensureDirectory(temporary);
-  const lock = path.join(temporary, "task-resources.lock");
+  const lock = resourceLockPath(workspace);
+  await ensureDirectory(path.dirname(lock));
   const deadline = performance.now() + waitMs;
+  let handle;
   while (true) {
     await noSymlinks(lock, { missing: true });
     try {
-      await mkdir(lock, { mode: 0o700 });
+      handle = await open(lock, exclusiveWrite, 0o600);
       break;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
@@ -443,9 +490,8 @@ export async function withResourceLock(
       await delay(Math.min(50, remaining));
     }
   }
-  const owner = path.join(lock, "owner.json");
   try {
-    const handle = await open(owner, "wx", 0o600);
+    const identity = await handle.stat();
     try {
       await handle.writeFile(
         JSON.stringify({
@@ -454,16 +500,13 @@ export async function withResourceLock(
           startedAt: new Date().toISOString(),
         }),
       );
+      return await callback();
     } finally {
-      await handle.close();
+      await verifyHeldFile(lock, identity, "Resource lock");
+      await unlink(lock);
     }
-    return await callback();
   } finally {
-    await noSymlinks(lock);
-    await unlink(owner).catch((error) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    await rmdir(lock);
+    await handle.close();
   }
 }
 
@@ -494,14 +537,7 @@ export async function writeManifestUnlocked(context, input) {
   );
   let handle;
   try {
-    handle = await open(
-      temporary,
-      constants.O_WRONLY |
-        constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
+    handle = await open(temporary, exclusiveWrite, 0o600);
     await handle.writeFile(data, "utf8");
     await handle.sync();
     await handle.close();
@@ -580,6 +616,102 @@ async function discoverRepositories(workspace, root, mode) {
     }
   }
   return repositories;
+}
+
+export async function worktreeResourcePaths({ workspace, plan, root }) {
+  await validateSource(workspace, plan);
+  const taskRoot = path.join(
+    workspace,
+    ".worktrees",
+    path.basename(plan, ".md"),
+  );
+  if (root !== taskRoot)
+    fail("Expected the prepared worktree root for the selected source plan");
+  await noSymlinks(root);
+  if (
+    !(await lstat(root)).isDirectory() ||
+    !(await discoverRepositories(workspace, root, "worktree")).length
+  )
+    fail("Expected registered source worktrees at the prepared execution root");
+  return {
+    sourcePlan: path.join(workspace, plan),
+    markerStaging: markerStagingPath(workspace, plan),
+    manifest: artifactPath(workspace, plan),
+    lock: resourceLockPath(workspace),
+  };
+}
+
+export async function prepareResourceParents(paths) {
+  await ensureDirectory(path.dirname(paths.lock));
+  await ensureDirectory(path.dirname(path.dirname(paths.manifest)));
+}
+
+export async function checkWorktreeResourceWrites(input) {
+  const { workspace, plan } = input;
+  const paths = await worktreeResourcePaths(input);
+  const instructions = path.join(workspace, ".ai", "AGENTS.md");
+  await noSymlinks(instructions);
+  const writable = await open(
+    instructions,
+    constants.O_WRONLY | constants.O_NOFOLLOW,
+  ).catch((error) => {
+    if (["EACCES", "EPERM", "EROFS"].includes(error.code)) return null;
+    throw error;
+  });
+  if (writable) {
+    await writable.close();
+    fail(
+      "Source workflow instructions must be read-only in the worktree execution session",
+    );
+  }
+
+  try {
+    await withResourceLock(
+      workspace,
+      async () => {
+        const manifest = await readAt(workspace, plan);
+        if (manifest) {
+          const manifestHandle = await open(
+            paths.manifest,
+            constants.O_WRONLY | constants.O_NOFOLLOW,
+          );
+          await manifestHandle.close();
+        }
+        const record = await sourcePlanRecord(workspace, plan);
+        if (!record.taskId) {
+          const planHandle = await open(
+            paths.sourcePlan,
+            constants.O_WRONLY | constants.O_NOFOLLOW,
+          );
+          await planHandle.close();
+          await withPlanStagingFile(paths.markerStaging, (handle) =>
+            handle.writeFile("probe\n"),
+          );
+        }
+        const directory = path.dirname(paths.manifest);
+        await ensureDirectory(directory);
+        const probe = path.join(directory, `.permissions-${randomUUID()}.tmp`);
+        const handle = await open(probe, exclusiveWrite, 0o600);
+        let cleanup = probe;
+        try {
+          await handle.writeFile("probe\n");
+          const replacement = `${probe}.renamed`;
+          await rename(probe, replacement);
+          cleanup = replacement;
+        } finally {
+          await handle.close();
+          await unlink(cleanup);
+        }
+      },
+      { waitMs: 0 },
+    );
+  } catch (error) {
+    if (!["EACCES", "EPERM", "EROFS"].includes(error.code)) throw error;
+    throw new Error(
+      `Resource tracking cannot write ${error.dest ?? error.path ?? paths.sourcePlan}. Start a worktree execution session with the task resource permissions.`,
+      { cause: error },
+    );
+  }
 }
 
 export async function initExecution({
@@ -672,8 +804,9 @@ export async function initExecution({
         repositories: mappings,
         active: true,
       });
-    await writeManifestUnlocked(context, manifest);
-    await ensurePlanMarker(workspace, plan, manifest.taskId);
+    await saveExecutionAndMarkPlan(workspace, plan, manifest.taskId, () =>
+      writeManifestUnlocked(context, manifest),
+    );
     return context;
   });
 }

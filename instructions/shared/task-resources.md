@@ -12,6 +12,47 @@ unsupported providers and stop before allocating through them.
 Compose services delegated through `services.*.provider` are also unsupported,
 even when a provider plugin is installed; reject them before any allocation.
 
+## Worktree startup
+
+When the saved plan needs a tracked device or service, start the execution
+session with the source artifact directory, lock file, source plan, and
+plan-specific marker staging file writable. Shared workflow files, application
+source, unrelated task files, and source Git metadata stay read-only. Use the
+canonical source workspace and the existing prepared execution root.
+
+- For the local Codex CLI using the built-in workspace permissions, run the
+  original helper's scoped launcher in the operator terminal. The worktree
+  setup handoff includes this command in the first tmux pane when needed.
+
+  ```bash
+  rtk proxy fnm exec --using=22.23.1 -- node '<source-workspace>/.ai/scripts/resources/task-resources.mjs' launch-codex --workspace '<source-workspace>' --plan '.ai/plans/<plan-name>.md' --root '<task-root>'
+  ```
+
+  The launcher uses a session-only permission profile and runs a sandbox check
+  before opening a new Codex session. It can prepare the ignored runtime
+  directories on first use. No resource record or execution context exists
+  until `init` succeeds. The launcher uses the existing workspace network and
+  approval defaults.
+
+- For a custom or managed client, the client must apply an approved scoped
+  policy. The task-specific grants cover `.ai/artifacts/<plan-name>/`,
+  `.ai/tmp/task-resources.lock`, `.ai/plans/<plan-name>.md`, and its atomic
+  staging file `.ai/plans/.task-resources-<plan-name>.tmp` in the original
+  workspace. The runtime parents `.ai/artifacts/` and `.ai/tmp/` must exist.
+  A repository handoff alone does not grant access.
+- Run the same command with `check-writes` in place of `launch-codex` at
+  execution startup. It uses the lock, checks writable existing files, and
+  exercises a temporary rename inside the artifact directory. The probes
+  create no ownership record or plan marker. Custom policies must also permit
+  renaming over the exact source plan and manifest paths. The first `init`
+  performs those replacements before provisioning. Leave this check out of
+  tasks that need no tracked resources.
+- A denied write names the blocked path. If the client cannot apply the grant
+  to the current session, start a fresh scoped session from the saved
+  task-local plan in the existing worktree. Confirm the same source workspace,
+  plan, and execution root. The saved plan is sufficient for this handoff. An
+  unverified or unsupported client must stop before allocation.
+
 ## Rules
 
 - Before provisioning, read and follow [Resource Naming](resource-naming.md).
@@ -57,10 +98,10 @@ even when a provider plugin is installed; reject them before any allocation.
 - Run the original helper even from task-local execution. Do not create, copy,
   hand-edit, or fall back to a worktree-local resource manifest. The narrow source
   write exception covers only the canonical resource artifact (including
-  helper-owned Android data beneath it), its temporary
-  source-workspace coordination lock, and the helper's source-plan marker
-  `<!-- task-resources: UUID -->`. It permits no application or workflow source
-  edits. Stop before allocation if those writes are unavailable.
+  helper-owned Android data beneath it), its temporary source-workspace
+  coordination lock, and the helper's source-plan marker
+  `<!-- task-resources: UUID -->` and staging file. Stop before allocation if
+  those writes are unavailable.
 - Provision through the original `.ai` helper. It requires its own installed
   dependencies and the chosen local provider CLI, independently of any application
   package, framework, test SDK, directory name, or environment-variable convention.
@@ -187,8 +228,11 @@ even when a provider plugin is installed; reject them before any allocation.
   initialized endpoint exists. Recovery does not start it. Running or uncorroborated
   containers must satisfy the existing live-network checks.
 - The helper waits briefly for ordinary concurrent writes. A lock still busy
-  after that bounded wait is a blocker. Inspect its holder and verify that process has
-  stopped before a deliberate stale-lock recovery; never steal a lock by age.
+  after that bounded wait is a blocker. Startup reports a held lock immediately.
+  Read its owner metadata from the lock file, or from `owner.json` inside a
+  legacy lock directory. Verify that the holder has stopped before a deliberate
+  stale-lock recovery. Apply the same care to an existing marker staging file
+  left by an interrupted write. Preserve both while their ownership is unclear.
   Preserve the last valid JSON on write failure. Do not hand-edit records to
   force cleanup or provision through a substitute manifest.
 - A source-plan resource marker with a missing artifact is a blocker, as are
@@ -228,8 +272,8 @@ even when a provider plugin is installed; reject them before any allocation.
   Keep the exact returned preview for confirmed cleanup; changed evidence
   requires a fresh preview and confirmation.
 
-- Verify init/resume writes only the canonical artifact, marker, and temporary
-  lock; main and
+- Verify init/resume writes only the canonical artifact, marker and staging
+  file, and temporary lock; main and
   worktree executions have distinct UUIDs and isolated resources; child commands
   receive the context; cleanup refuses active executions; and cancellation
   mutates nothing. Mocked tests do not prove actual provider deletion.

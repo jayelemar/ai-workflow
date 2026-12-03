@@ -105,6 +105,11 @@ setup carries the original source identity in its handoff; the copied workflow
 never owns a second resource record. Planning and worktree-only setup create no
 resource artifact. The helper rejects unsupported providers explicitly.
 
+For worktree tasks that need tracked resources, use the
+[scoped startup procedure](instructions/shared/task-resources.md#worktree-startup).
+It checks the execution session's permissions before development and leaves
+ownership recording at first allocation.
+
 Before creating any workflow resource, including ordinary tasks without plans,
 follow [Resource Naming](instructions/shared/resource-naming.md). New device
 labels show project, source plan/task, and model, for example
@@ -217,6 +222,7 @@ recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 
 | Entry/state                         | Expected result                                                                                                                     | Verification / prerequisites                                                                                                                                                                             |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scoped worktree startup             | The new session can record its resources while shared source stays read-only. A denied write stops before provisioning              | Original helper `launch-codex` and `check-writes`; verify real allow and deny behavior in a disposable workspace using the target client and an installed Codex CLI for local launches                   |
 | Main or prepared-worktree execution | First allocation initializes one source manifest; executions and resources stay isolated; children receive context                  | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`; readable source plan and writable canonical artifact/marker/lock                           |
 | New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback              |
 | Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion  | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                                           |
