@@ -5,7 +5,7 @@ import { ownershipLabels } from "./docker.mjs";
 import {
   readManifest,
   readAllManifests,
-  withResourceLock,
+  withExecutionResourceLock,
   writeManifestUnlocked,
 } from "./store.mjs";
 
@@ -55,12 +55,19 @@ function requireUniqueOwnership(manifests) {
               entry.kind,
               locatorId(entry),
             ]
-          : [
-              entry.provider.type,
-              entry.provider.deviceSet,
-              entry.kind,
-              entry.locator.udid.toLowerCase(),
-            ];
+          : entry.provider.type === "android"
+            ? [
+                entry.provider.type,
+                entry.provider.sdkRoot,
+                entry.kind,
+                entry.locator.name,
+              ]
+            : [
+                entry.provider.type,
+                entry.provider.deviceSet,
+                entry.kind,
+                entry.locator.udid.toLowerCase(),
+              ];
       const key = JSON.stringify(identity);
       if (seen.has(key))
         throw new Error(
@@ -127,7 +134,7 @@ export async function disposeDockerAllocations(
       await manager.captureDocker(context, entry.id, matches[0]);
     }
   }
-  return withResourceLock(context.workspace, async () => {
+  return withExecutionResourceLock(context, async () => {
     const manifest = await readManifest(context);
     const selected = boundEntries(manifest, context, ids);
     requireUniqueOwnership(await readAllManifests(context.workspace));

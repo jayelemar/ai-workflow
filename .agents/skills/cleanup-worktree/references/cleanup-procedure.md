@@ -79,12 +79,14 @@ order, before accepting the scope command:
    References cannot transfer another plan's records or worktree. Deduplicate
    only unambiguous paths owned by one candidate. Never use prefixes/globs:
    `account` cannot select `account-recovery` records.
-6. Include every execution and resource from each candidate plan's canonical
-   `.ai/artifacts/<plan-name>/resources.json`. Invoke the original helper's
+6. Include every execution and resource from each candidate plan's authoritative
+   `.ai/artifacts/<plan-name>/resources.json`, under its verified task root or
+   the original workspace for parent-backed plans. Invoke the original helper's
    `inventory --workspace <source-workspace>` with repeated exact `--plan`
    arguments for the complete candidate set. The helper reads other task records
    and live provider use to verify ownership; those records are not selected for
    deletion. A missing task root never removes resource-cleanup obligations.
+   Report any known worktree ownership with missing local evidence and stop.
    Main-checkout executions add resources only, never their source checkout roots.
 7. Before requesting scope, display the complete inventory as bullets in the
    same deterministic candidate-plan order. For every plan, show its source
@@ -134,10 +136,11 @@ For Android, verify private AVD storage and ownership and corroborate the
 shutdown identity of every running selected emulator. Active execution,
 unresolved allocation, malformed or expected-but-missing record, unsafe path,
 changed provider identity, or unavailable provider stops cleanup and preserves
-plans/evidence. Never infer absence from missing tooling. A source-plan
-`<!-- task-resources: UUID -->` marker requires its canonical artifact. Legacy
-plans without marker or manifest keep file-only cleanup; never use legacy
-resource discovery, names, or generic filesystem deletion as a fallback.
+plans/evidence. Never infer absence from missing tooling. A source or task-local
+`<!-- task-resources: UUID -->` marker requires its corresponding artifact. Treat
+a stale registration with missing expected ownership evidence as a blocker. Plans
+with no resource ownership evidence keep file-only cleanup. Resource deletion
+always requires verified IDs and native ownership proof.
 
 Show every selected execution/root and resource, current use, permanent volume
 and device data loss, and available size estimates as estimates. Disclose shared
@@ -227,9 +230,10 @@ remaining task-root and record removal alike.
    evidence pending separate user-directed resolution. Retry known absent IDs
    safely; never substitute a replacement object with the same name.
 3. Keep the original resource preview and the successful helper result unchanged.
-   Before any file removal, acquire the original helper's existing
-   `withResourceLock(sourceWorkspace, async () => { ... })` from
-   `scripts/resources/store.mjs`. Inside that same callback, call
+   Before any file removal, use
+   `withSelectionResourceLocks(sourceWorkspace, selectedPlans, callback, { fileCleanup: true })`
+   from the original `scripts/resources/store.mjs`. Pass the exact source-relative
+   plans from the confirmed selection. Inside that callback, call
    `ResourceManager.verifyFileCleanupUnlocked(originalPreview, cleanupResult)`.
    It requires complete confirmed cleanup, checks live absence again, and permits
    only the cleanup's expected `state: "removed"` transitions in the original
@@ -241,12 +245,15 @@ remaining task-root and record removal alike.
    Still inside the callback, repeat scope-command/exclusion validation and the full
    filesystem, source-content, symlink, Git status/registration/branch, ownership
    and record-inventory checks. Permit the verified helper-owned resource JSON
-   transitions and the expected loss of Android AVD data only. For each Android
+   transitions, the exact lock files held by the helper, any `.ai/tmp/`
+   directory created to hold a selected worktree lock, and the expected loss
+   of Android AVD data. Additional entries under any new lock directory still
+   require a fresh preview. For each Android
    resource that was present in the original preview, is listed in
    `cleanupResult.removed`, and was verified absent by the file-phase helper,
-   derive the exact source-owned
-   `.ai/artifacts/<plan-name>/android-<entry-id>/avd` directory from its
-   confirmed plan and entry ID. Check containment and ancestors without
+   derive the exact `.ai/artifacts/<plan-name>/android-<entry-id>/avd`
+   directory under the verified store root returned by the file-phase helper.
+   Use the confirmed plan and entry ID. Check containment and ancestors without
    following symlinks, and verify that exact directory is absent with `lstat`.
    Subtract only that directory and its descendants from the confirmed
    filesystem and symlink inventories. Keep the ownership proof and other
@@ -254,13 +261,15 @@ remaining task-root and record removal alike.
    that expected result. Anything new, changed or reappearing, including under
    a removed directory, requires a fresh complete preview and confirmation.
 
-   Hold this one lock throughout steps 4–8, including all plan/artifact removal
-   and final checks; release it only when the callback finishes or fails. Do not
+   Hold the selected locks throughout steps 4–8, including all plan/artifact
+   removal and final checks. They release when the callback finishes or fails. Do not
    nest public locking `inventory`, `cleanup`, or `cleanup-confirmed` calls inside
    it. The unlocked file-phase verifier performs no deletion. New initializations
-   and reservations must wait: if one wins the gap before this lock, the fresh
-   checks stop cleanup; if cleanup wins, a waiting init must fail once its source
-   plan has been removed. This file phase adds no confirmation bypass or runner.
+   and reservations must wait. If one wins the gap before these locks, the fresh
+   checks stop cleanup. If cleanup wins, a waiting init must fail after removal
+   of its source plan or verified task root. The source lock also prevents local
+   writes during recursive removal, even if Git reaches the local lock file first.
+   This file phase keeps the exact confirmation.
 
 4. Only after required resource deletion and absence checks succeed for every
    selected plan, remove listed registered worktrees through their primary
@@ -274,11 +283,16 @@ remaining task-root and record removal alike.
    succeeds for every selected plan. Required resource deletion must already
    have passed before that removal. On failure, stop, preserve all remaining
    source plans/records, and report partial task-root cleanup.
-7. Remove confirmed source plans and only confirmed plan-owned records last,
-   including canonical resource artifacts only after their postconditions pass.
-   Immediately before removing the first plan or record, call
-   `verifyFileCleanupUnlocked(originalPreview, cleanupResult)` again under the
-   same held lock; a failure retains every remaining source plan and record.
+   A later retry can be blocked if a previous file phase removed some Git
+   registrations while leaving a worktree-local record. Preserve the record and
+   report the missing registrations for operator recovery. Do not recreate a
+   worktree or infer resource ownership to make the remaining files deletable.
+7. Remove confirmed source plans and only confirmed parent records last.
+   Use the verified file-phase result from step 3 throughout this same locked
+   operation. The worktree-local records were removed with their roots in steps
+   4–5, so this phase uses the already verified results for those stores. Stop
+   if file removal or any ownership postcondition fails and keep the remaining
+   source plans and records for recovery.
    Never substitute global `cleanup:local`.
 8. Verify selected resources, listed roots, and records are absent and
    registrations gone; source checkout roots, installed runtimes, shared/base

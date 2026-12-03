@@ -25,6 +25,7 @@ import {
 } from "./schema.mjs";
 
 const execute = promisify(execFile);
+const resourceLockWaitMs = 30_000;
 const exclusiveWrite =
   constants.O_WRONLY |
   constants.O_CREAT |
@@ -134,6 +135,17 @@ export function artifactPath(workspace, plan) {
 
 const resourceLockPath = (workspace) =>
   path.join(workspace, ".ai", "tmp", "task-resources.lock");
+
+const taskRoot = (workspace, plan) =>
+  path.join(workspace, ".worktrees", path.basename(plan, ".md"));
+
+async function statIfPresent(file) {
+  await noSymlinks(file, { missing: true });
+  return lstat(file).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+}
 
 const markerStagingPath = (workspace, plan) =>
   path.join(
@@ -302,7 +314,7 @@ async function saveExecutionAndMarkPlan(
   });
 }
 
-async function expectedPlans(workspace) {
+async function sourcePlans(workspace) {
   const directory = path.join(workspace, ".ai", "plans");
   await noSymlinks(directory, { missing: true });
   let children;
@@ -312,21 +324,23 @@ async function expectedPlans(workspace) {
     if (error.code === "ENOENT") return new Set();
     throw error;
   }
-  const expected = new Set();
-  for (const child of children) {
-    const plan = `.ai/plans/${child.name}`;
-    if (!PlanSchema.safeParse(plan).success) continue;
-    const record = await sourcePlanRecord(workspace, plan);
-    if (record.taskId) expected.add(plan);
-  }
-  return expected;
+  return new Set(
+    children
+      .map((child) => `.ai/plans/${child.name}`)
+      .filter((plan) => PlanSchema.safeParse(plan).success),
+  );
 }
 
-async function validateStoredContext(manifest, workspace, plan) {
+async function validateStoredContext(manifest, workspace, plan, store) {
   if (manifest.workspace !== workspace || manifest.plan !== plan)
     fail("Manifest source context mismatch");
   const worktrees = path.join(workspace, ".worktrees");
   for (const execution of manifest.executions) {
+    if (
+      store !== workspace &&
+      (execution.mode !== "worktree" || execution.root !== store)
+    )
+      fail("Worktree resource record contains a foreign execution");
     if (
       execution.mode === "main"
         ? !inside(workspace, execution.root) || worktreePart(execution.root)
@@ -334,7 +348,7 @@ async function validateStoredContext(manifest, workspace, plan) {
     )
       fail("Manifest execution root escapes its source context");
     await noSymlinks(execution.root, {
-      missing: execution.mode === "worktree",
+      missing: execution.mode === "worktree" && store === workspace,
     });
     if (execution.mode === "worktree" && execution.repositories.length === 0)
       fail("Worktree execution requires registered source repositories");
@@ -358,7 +372,11 @@ async function validateStoredContext(manifest, workspace, plan) {
       try {
         await lstat(repo.root);
       } catch (error) {
-        if (execution.mode === "worktree" && error.code === "ENOENT")
+        if (
+          store === workspace &&
+          execution.mode === "worktree" &&
+          error.code === "ENOENT"
+        )
           exists = false;
         else throw error;
       }
@@ -382,18 +400,45 @@ async function validateStoredContext(manifest, workspace, plan) {
   return manifest;
 }
 
-async function readAt(workspace, plan) {
-  const { taskId } = await sourcePlanRecord(workspace, plan);
-  const file = artifactPath(workspace, plan);
-  await noSymlinks(file, { missing: true });
-  let manifest;
-  try {
-    manifest = parseManifest(await readBounded(file));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+async function storeForPlan(workspace, plan) {
+  const source = await sourcePlanRecord(workspace, plan);
+  const root = taskRoot(workspace, plan);
+  const parentFile = await statIfPresent(artifactPath(workspace, plan));
+  const localManifest = artifactPath(root, plan);
+  const localFile = await statIfPresent(localManifest);
+  const localPlan = (await statIfPresent(path.join(root, plan)))
+    ? await sourcePlanRecord(root, plan)
+    : null;
+  const localArtifact = path.dirname(localManifest);
+  if (!localFile && (await statIfPresent(localArtifact))) {
+    const entries = await readdir(localArtifact);
+    if (entries.some((entry) => /^(?:android-|\.resources-)/.test(entry)))
+      missingManifest(plan);
   }
-  checkPlanMarker(taskId, manifest, plan);
-  return manifest ? validateStoredContext(manifest, workspace, plan) : null;
+  if (parentFile || source.taskId) {
+    // A worktree set up from a legacy plan may contain its original marker.
+    if (localFile || (localPlan?.taskId && localPlan.taskId !== source.taskId))
+      fail("Conflicting parent and worktree resource ownership records");
+    return { root: workspace, record: source, exists: !!parentFile };
+  }
+  if (localFile || localPlan) {
+    if (!localPlan) missingManifest(plan);
+    await validatePreparedWorktree(workspace, plan, root);
+    return { root, record: localPlan, exists: !!localFile };
+  }
+  return { root: workspace, record: source, exists: false };
+}
+
+async function readAt(workspace, plan, store) {
+  const { root, record, exists } =
+    store ?? (await storeForPlan(workspace, plan));
+  const manifest = exists
+    ? parseManifest(await readBounded(artifactPath(root, plan)))
+    : null;
+  checkPlanMarker(record.taskId, manifest, plan);
+  return manifest
+    ? validateStoredContext(manifest, workspace, plan, root)
+    : null;
 }
 
 export async function readManifestUnlocked(context) {
@@ -418,56 +463,53 @@ export async function readPlanManifest({ workspace, plan }) {
 
 export async function readAllManifests(workspace) {
   await validateWorkspace(workspace);
-  const expected = await expectedPlans(workspace);
+  const plans = await sourcePlans(workspace);
   const directory = path.join(workspace, ".ai", "artifacts");
   await noSymlinks(directory, { missing: true });
   let children;
   try {
     children = await readdir(directory, { withFileTypes: true });
   } catch (error) {
-    if (error.code === "ENOENT") {
-      if (expected.size) missingManifest(expected.values().next().value);
-      return [];
-    }
-    throw error;
+    if (error.code !== "ENOENT") throw error;
+    children = [];
   }
-  const manifests = [];
-  for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const child of children) {
     if (child.isSymbolicLink())
       fail("Symlinked artifact directory is forbidden");
     if (!child.isDirectory()) continue;
-    const file = path.join(directory, child.name, "resources.json");
-    await noSymlinks(file, { missing: true });
-    let manifest;
-    try {
-      manifest = parseManifest(await readBounded(file));
-    } catch (error) {
-      if (error.code === "ENOENT") continue;
-      throw error;
-    }
-    const plan = `.ai/plans/${child.name}.md`;
-    await validateSource(workspace, plan);
-    checkPlanMarker(
-      (await sourcePlanRecord(workspace, plan)).taskId,
-      manifest,
-      plan,
-    );
-    manifests.push(await validateStoredContext(manifest, workspace, plan));
-    expected.delete(plan);
+    if (await statIfPresent(path.join(directory, child.name, "resources.json")))
+      plans.add(PlanSchema.parse(`.ai/plans/${child.name}.md`));
   }
-  if (expected.size) missingManifest(expected.values().next().value);
+  const worktrees = path.join(workspace, ".worktrees");
+  if (await statIfPresent(worktrees)) {
+    for (const child of await readdir(worktrees, { withFileTypes: true })) {
+      const plan = `.ai/plans/${child.name}.md`;
+      if (!child.isDirectory() || !PlanSchema.safeParse(plan).success) continue;
+      const root = path.join(worktrees, child.name);
+      if (await statIfPresent(artifactPath(root, plan))) plans.add(plan);
+    }
+  }
+  const manifests = [];
+  for (const plan of [...plans].sort()) {
+    const manifest = await readAt(workspace, plan);
+    if (manifest) manifests.push(manifest);
+  }
   return manifests;
 }
 
-export async function withResourceLock(
-  workspace,
+export async function withResourceLock(workspace, callback, options) {
+  await validateWorkspace(workspace);
+  return withLockAt(workspace, callback, options);
+}
+
+async function withLockAt(
+  root,
   callback,
-  { waitMs = 30_000 } = {},
+  { waitMs = resourceLockWaitMs, allowRootRemoval = false } = {},
 ) {
   if (!Number.isFinite(waitMs) || waitMs < 0)
     fail("Resource lock wait must be a finite nonnegative number");
-  await validateWorkspace(workspace);
-  const lock = resourceLockPath(workspace);
+  const lock = resourceLockPath(root);
   await ensureDirectory(path.dirname(lock));
   const deadline = performance.now() + waitMs;
   let handle;
@@ -502,33 +544,148 @@ export async function withResourceLock(
       );
       return await callback();
     } finally {
-      await verifyHeldFile(lock, identity, "Resource lock");
-      await unlink(lock);
+      if (!allowRootRemoval || (await statIfPresent(root))) {
+        await verifyHeldFile(lock, identity, "Resource lock");
+        await unlink(lock);
+      }
     }
   } finally {
     await handle.close();
   }
 }
 
+export async function resourceStoreLocation(workspace, plan) {
+  await validateSource(workspace, plan);
+  const { root } = await storeForPlan(workspace, plan);
+  const { dev, ino } = await lstat(root, { bigint: true });
+  return { plan, root, identity: `${dev}:${ino}` };
+}
+
+async function checkParentStoreIdle(workspace, root) {
+  // File cleanup can unlink the local lock before Git unregisters the root.
+  // The parent lock remains held through removal and also fences parent init.
+  if (
+    root !== workspace &&
+    (await statIfPresent(resourceLockPath(workspace)))
+  ) {
+    throw sourceStoreBusy();
+  }
+}
+
+function sourceStoreBusy() {
+  return Object.assign(
+    new Error("Source resource store is busy; retry the worktree operation"),
+    { code: "RESOURCE_LOCK_BUSY" },
+  );
+}
+
+async function waitForParentStore(workspace, deadline) {
+  const lock = resourceLockPath(workspace);
+  while (await statIfPresent(lock)) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw sourceStoreBusy();
+    await delay(Math.min(50, remaining));
+  }
+}
+
+export async function withExecutionResourceLock(context, callback) {
+  const { workspace, plan } = ContextSchema.parse(context);
+  if (!(await readManifest(context))) fail("Resource manifest is missing");
+  const location = await resourceStoreLocation(workspace, plan);
+  const verifyLocation = async () => {
+    const current = await resourceStoreLocation(workspace, plan);
+    if (
+      current.root !== location.root ||
+      current.identity !== location.identity
+    )
+      fail("Resource storage changed while acquiring its lock");
+  };
+  const deadline = performance.now() + resourceLockWaitMs;
+  const parentBusy = Symbol("parent resource lock busy");
+  while (true) {
+    const result = await withLockAt(
+      location.root,
+      async () => {
+        await verifyLocation();
+        if (
+          location.root !== workspace &&
+          (await statIfPresent(resourceLockPath(workspace)))
+        )
+          return parentBusy;
+        return callback();
+      },
+      { waitMs: Math.max(0, deadline - performance.now()) },
+    );
+    if (result !== parentBusy) return result;
+    // Cleanup acquires the parent lock first and may need this local lock.
+    // Wait only after withLockAt has released it. The callback has not run.
+    await waitForParentStore(workspace, deadline);
+    await verifyLocation();
+    if (performance.now() >= deadline) throw sourceStoreBusy();
+  }
+}
+
+export async function withSelectionResourceLocks(
+  workspace,
+  plans,
+  callback,
+  { fileCleanup = false } = {},
+) {
+  if (
+    !Array.isArray(plans) ||
+    !plans.length ||
+    new Set(plans).size !== plans.length
+  )
+    fail("Select exact unique source plans");
+  return withResourceLock(workspace, async () => {
+    const locations = await Promise.all(
+      plans.map((plan) => resourceStoreLocation(workspace, plan)),
+    );
+    const locals = locations
+      .filter(({ root }) => root !== workspace)
+      .sort((left, right) => left.root.localeCompare(right.root));
+    const acquire = (index) => {
+      const location = locals[index];
+      if (!location) return callback();
+      return withLockAt(
+        location.root,
+        async () => {
+          const current = await resourceStoreLocation(workspace, location.plan);
+          if (
+            current.root !== location.root ||
+            current.identity !== location.identity
+          )
+            fail("Resource storage changed while acquiring cleanup locks");
+          return acquire(index + 1);
+        },
+        { allowRootRemoval: fileCleanup },
+      );
+    };
+    return acquire(0);
+  });
+}
+
 export async function writeManifestUnlocked(context, input) {
   const { workspace, plan, executionId } = ContextSchema.parse(context);
   await validateSource(workspace, plan);
+  const store = await storeForPlan(workspace, plan);
   const manifest = await validateStoredContext(
     parseManifest(input),
     workspace,
     plan,
+    store.root,
   );
   if (!manifest.executions.some((execution) => execution.id === executionId))
     fail("Unknown resource execution context");
-  const previous = await readAt(workspace, plan);
+  const previous = await readAt(workspace, plan, store);
   if (previous && previous.taskId !== manifest.taskId)
     fail("Cannot replace task ownership identity");
   const data = `${JSON.stringify(manifest, null, 2)}\n`;
   if (Buffer.byteLength(data) > MAX_MANIFEST_BYTES)
     fail("Resource manifest exceeds 2 MB limit");
-  const artifacts = path.join(workspace, ".ai", "artifacts");
+  const artifacts = path.join(store.root, ".ai", "artifacts");
   await ensureDirectory(artifacts);
-  const destination = artifactPath(workspace, plan);
+  const destination = artifactPath(store.root, plan);
   await ensureDirectory(path.dirname(destination));
   await noSymlinks(destination, { missing: true });
   const temporary = path.join(
@@ -554,8 +711,7 @@ export async function writeManifestUnlocked(context, input) {
 }
 
 export async function updateManifest(context, mutate) {
-  ContextSchema.parse(context);
-  return withResourceLock(context.workspace, async () => {
+  return withExecutionResourceLock(context, async () => {
     const manifest = await readManifestUnlocked(context);
     if (!manifest) fail("Resource manifest is missing");
     const result = await mutate(manifest);
@@ -618,14 +774,8 @@ async function discoverRepositories(workspace, root, mode) {
   return repositories;
 }
 
-export async function worktreeResourcePaths({ workspace, plan, root }) {
-  await validateSource(workspace, plan);
-  const taskRoot = path.join(
-    workspace,
-    ".worktrees",
-    path.basename(plan, ".md"),
-  );
-  if (root !== taskRoot)
+async function validatePreparedWorktree(workspace, plan, root) {
+  if (root !== taskRoot(workspace, plan))
     fail("Expected the prepared worktree root for the selected source plan");
   await noSymlinks(root);
   if (
@@ -633,6 +783,17 @@ export async function worktreeResourcePaths({ workspace, plan, root }) {
     !(await discoverRepositories(workspace, root, "worktree")).length
   )
     fail("Expected registered source worktrees at the prepared execution root");
+}
+
+export async function worktreeResourcePaths({ workspace, plan, root }) {
+  await validateSource(workspace, plan);
+  await validatePreparedWorktree(workspace, plan, root);
+  const store = await storeForPlan(workspace, plan);
+  if (store.root !== workspace || (!store.exists && !store.record.taskId))
+    fail(
+      "This worktree does not need parent resource permissions; open it with ordinary worktree permissions",
+    );
+  await readAt(workspace, plan, store);
   return {
     sourcePlan: path.join(workspace, plan),
     markerStaging: markerStagingPath(workspace, plan),
@@ -726,35 +887,57 @@ export async function initExecution({
   if (projectName !== undefined) ProjectNameSchema.parse(projectName);
   await validateSource(workspace, plan);
   AbsolutePathSchema.parse(root);
-  await noSymlinks(root);
-  if (!(await lstat(root)).isDirectory())
-    fail("Execution root is not a directory");
   const worktrees = path.join(workspace, ".worktrees");
   const mode =
     inside(worktrees, root) && root !== worktrees ? "worktree" : "main";
   if (!inside(workspace, root) || (mode === "main" && worktreePart(root)))
     fail("Execution root escapes source workspace");
-  const mappings =
-    repositories === undefined
-      ? await discoverRepositories(workspace, root, mode)
-      : await Promise.all(
-          repositories.map((repo) =>
-            validateRepository(workspace, root, mode, repo),
-          ),
-        );
-  if (mode === "worktree" && !mappings.length)
-    fail("Worktree execution requires registered source repositories");
-  if (
-    mode === "main" &&
-    root !== workspace &&
-    !mappings.some((repo) => repo.root === root)
-  )
-    fail(
-      "Main execution root must be a primary repository or source workspace",
-    );
   if (resume !== undefined) ContextSchema.shape.executionId.parse(resume);
-  return withResourceLock(workspace, async () => {
-    const manifest = (await readAt(workspace, plan)) ?? {
+  const location = await resourceStoreLocation(workspace, plan);
+  async function initStore() {
+    const store = await storeForPlan(workspace, plan);
+    const current = await resourceStoreLocation(workspace, plan);
+    if (
+      current.root !== location.root ||
+      current.identity !== location.identity
+    )
+      fail("Resource storage changed while starting the execution");
+    if (store.root !== workspace && root !== store.root)
+      fail("Use the prepared worktree for this plan's resource record");
+    await checkParentStoreIdle(workspace, store.root);
+    // Cleanup can remove a legacy checkout without removing its source plan.
+    // Historical manifests can still be read, but init needs a present root.
+    await noSymlinks(root);
+    if (!(await lstat(root)).isDirectory())
+      fail("Execution root is not a directory");
+    const mappings =
+      repositories === undefined
+        ? await discoverRepositories(workspace, root, mode)
+        : await Promise.all(
+            repositories.map((repo) =>
+              validateRepository(workspace, root, mode, repo),
+            ),
+          );
+    if (mode === "worktree" && !mappings.length)
+      fail("Worktree execution requires registered source repositories");
+    if (
+      mode === "main" &&
+      root !== workspace &&
+      !mappings.some((repo) => repo.root === root)
+    )
+      fail(
+        "Main execution root must be a primary repository or source workspace",
+      );
+    if (
+      store.root === workspace &&
+      !store.exists &&
+      !store.record.taskId &&
+      (mode === "worktree" || (await statIfPresent(taskRoot(workspace, plan))))
+    )
+      fail(
+        "Prepare the plan's registered worktree and task-local plan before initialization",
+      );
+    const manifest = (await readAt(workspace, plan, store)) ?? {
       version: 1,
       taskId: randomUUID(),
       workspace,
@@ -804,9 +987,10 @@ export async function initExecution({
         repositories: mappings,
         active: true,
       });
-    await saveExecutionAndMarkPlan(workspace, plan, manifest.taskId, () =>
+    await saveExecutionAndMarkPlan(store.root, plan, manifest.taskId, () =>
       writeManifestUnlocked(context, manifest),
     );
     return context;
-  });
+  }
+  return withLockAt(location.root, initStore);
 }

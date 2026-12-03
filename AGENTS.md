@@ -108,8 +108,9 @@ independent review, follow
   the shared and platform instruction directories. Use only the nested index
   for staging. Any Git parent must ignore `.ai/`.
 - Keep the original application and workflow checkouts read-only during worktree
-  execution. The resource helper's limited source writes are governed by
-  [Task Resources](instructions/shared/task-resources.md#rules).
+  execution. New worktree resource records stay under the task root. Existing
+  parent-backed records follow the limited source writes in
+  [Task Resources](instructions/shared/task-resources.md#existing-parent-backed-plans).
 - Keep one ignored `instructions/index.md`. Update it when adding, moving, or
   removing portable guidance. Keep `instructions/local/` and living plans ignored.
   Preserve ignored legacy records unless the user requests cleanup.

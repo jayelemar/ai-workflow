@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   AndroidConfigurationSchema,
@@ -6,12 +7,14 @@ import {
   ResourceMetadataSchema,
 } from "./schema.mjs";
 import {
+  artifactPath,
   initExecution,
   readManifest,
-  readPlanManifest,
   readAllManifests,
+  resourceStoreLocation,
   updateManifest,
-  withResourceLock,
+  withExecutionResourceLock,
+  withSelectionResourceLocks,
   writeManifestUnlocked,
 } from "./store.mjs";
 import { DockerProvider, ownershipLabels, owns } from "./docker.mjs";
@@ -33,6 +36,14 @@ function sameProvider(left, right) {
         ? left.deviceSet === right.deviceSet
         : left.sdkRoot === right.sdkRoot)
   );
+}
+
+function androidArtifact(store) {
+  return path.dirname(artifactPath(store.root, store.plan));
+}
+
+function providerArtifact(entry, store) {
+  return entry.provider.type === "android" ? androidArtifact(store) : undefined;
 }
 
 export function environmentContext(environment = process.env) {
@@ -87,12 +98,13 @@ export class ResourceManager {
   }
 
   async verifyResume(context) {
-    // initExecution holds the source lock through verification and activation.
+    // initExecution holds the record's lock through verification and activation.
     const manifest = await readManifest(context);
     if (!manifest) throw new Error("Expected task resource record is missing");
     const resources = manifest.resources.filter(
       (entry) => entry.executionId === context.executionId,
     );
+    const store = await resourceStoreLocation(context.workspace, context.plan);
     const containers = new Set(
       resources
         .filter(
@@ -122,7 +134,11 @@ export class ResourceManager {
               ownershipLabels(context, manifest, entry),
               containers,
             )
-          : await this.provider(entry).verify(entry, context);
+          : await this.provider(entry).verify(
+              entry,
+              context,
+              providerArtifact(entry, store),
+            );
       if (entry.provider.type === "android") verifyAndroidAvailability(status);
       if (status.state === "preserved")
         throw new Error(
@@ -397,8 +413,14 @@ export class ResourceManager {
   async createAndroid(context, input, { additional = false } = {}) {
     const parsedContext = ContextSchema.parse(context);
     const configuration = AndroidConfigurationSchema.parse(input);
-    return withResourceLock(parsedContext.workspace, async () => {
+    return withExecutionResourceLock(parsedContext, async () => {
       const { manifest } = await this.context(parsedContext);
+      const artifact = androidArtifact(
+        await resourceStoreLocation(
+          parsedContext.workspace,
+          parsedContext.plan,
+        ),
+      );
       const devices = manifest.resources.filter(
         (entry) =>
           entry.state !== "removed" &&
@@ -427,11 +449,16 @@ export class ResourceManager {
           )
             continue;
           try {
-            const status = await this.android.verify(entry, parsedContext);
+            const status = await this.android.verify(
+              entry,
+              parsedContext,
+              artifact,
+            );
             verifyAndroidAvailability(status);
             if (status.configured) {
               const serial = await this.android.boot(entry, parsedContext, {
                 expectRunning: status.running,
+                artifact,
               });
               return { ...entry.locator, serial, adb: localADB };
             }
@@ -455,6 +482,7 @@ export class ResourceManager {
         configuration,
         provider,
         parsedContext,
+        artifact,
       );
       const entry = this.reserveEntry(
         parsedContext,
@@ -467,10 +495,12 @@ export class ResourceManager {
         ...configuration,
       };
       await writeManifestUnlocked(parsedContext, manifest);
-      await this.android.create(entry, parsedContext);
+      await this.android.create(entry, parsedContext, artifact);
       entry.state = "present";
       await writeManifestUnlocked(parsedContext, manifest);
-      const serial = await this.android.boot(entry, parsedContext);
+      const serial = await this.android.boot(entry, parsedContext, {
+        artifact,
+      });
       return { ...entry.locator, serial, adb: localADB };
     });
   }
@@ -495,7 +525,7 @@ export class ResourceManager {
   }
 
   async reconcile(context) {
-    await withResourceLock(ContextSchema.parse(context).workspace, async () => {
+    await withExecutionResourceLock(context, async () => {
       const manifest = await readManifest(context);
       if (!manifest)
         throw new Error("Expected task resource record is missing");
@@ -507,9 +537,13 @@ export class ResourceManager {
       );
       if (!android.length) return;
       await this.context(context);
+      const artifact = androidArtifact(
+        await resourceStoreLocation(context.workspace, context.plan),
+      );
       for (const entry of android)
         entry.state =
-          (await this.android.verify(entry, context)).state === "absent"
+          (await this.android.verify(entry, context, artifact)).state ===
+          "absent"
             ? "removed"
             : "present";
       await writeManifestUnlocked(context, manifest);
@@ -541,19 +575,16 @@ export class ResourceManager {
   }
 
   async inventory(workspace, plans) {
-    return withResourceLock(workspace, () =>
-      this.inventoryUnlocked(workspace, plans),
-    );
-  }
-
-  async inventoryUnlocked(workspace, plans) {
     if (
       !Array.isArray(plans) ||
       !plans.length ||
       new Set(plans).size !== plans.length
     )
       throw new Error("Select exact unique source plans");
-    for (const plan of plans) await readPlanManifest({ workspace, plan });
+    plans = [...plans].sort();
+    const stores = await Promise.all(
+      plans.map((plan) => resourceStoreLocation(workspace, plan)),
+    );
     const all = await readAllManifests(workspace);
     const manifests = all.filter((manifest) => plans.includes(manifest.plan));
     const selected = new Set(
@@ -612,10 +643,17 @@ export class ResourceManager {
                 ownershipLabels({ workspace }, manifest, entry),
                 selected,
               )
-            : await this.provider(entry).verify(entry, {
-                workspace,
-                plan: manifest.plan,
-              });
+            : await this.provider(entry).verify(
+                entry,
+                {
+                  workspace,
+                  plan: manifest.plan,
+                },
+                providerArtifact(
+                  entry,
+                  stores.find(({ plan }) => plan === manifest.plan),
+                ),
+              );
         if (entry.provider.type === "android") verifyAndroidShutdown(status);
         if (entry.state === "removed" && status.state === "present")
           throw new Error(
@@ -629,10 +667,10 @@ export class ResourceManager {
         });
       }
     }
-    return { workspace, plans: [...plans].sort(), manifests, resources };
+    return { workspace, plans, stores, manifests, resources };
   }
 
-  // The caller holds withResourceLock through this check and every subsequent
+  // The caller holds the selected stores' locks through this check and subsequent
   // file removal. This read-only gate permits only the confirmed resource
   // cleanup's state transitions, never a new execution or allocation.
   async verifyFileCleanupUnlocked(preview, result) {
@@ -655,11 +693,9 @@ export class ResourceManager {
     for (const manifest of expected)
       for (const entry of manifest.resources)
         if (removed.has(entry.id)) entry.state = "removed";
-    const current = await this.inventoryUnlocked(
-      preview.workspace,
-      preview.plans,
-    );
+    const current = await this.inventory(preview.workspace, preview.plans);
     if (
+      !isDeepStrictEqual(current.stores, preview.stores) ||
       !isDeepStrictEqual(current.manifests, expected) ||
       current.resources.some((resource) => resource.state !== "absent")
     )
@@ -674,96 +710,101 @@ export class ResourceManager {
       return { cancelled: true, removed: [], preserved: [] };
     if (confirmation !== "PROCEED_CLEAN_UP")
       throw new Error("Exact PROCEED_CLEAN_UP or CANCEL is required");
-    return withResourceLock(preview.workspace, async () => {
-      const current = await this.inventoryUnlocked(
-        preview.workspace,
-        preview.plans,
-      );
-      if (JSON.stringify(current) !== JSON.stringify(preview))
-        throw new Error(
-          "Resource inventory changed; show a fresh preview and require PROCEED_CLEAN_UP again",
+    return withSelectionResourceLocks(
+      preview.workspace,
+      preview.plans,
+      async () => {
+        const current = await this.inventory(preview.workspace, preview.plans);
+        if (JSON.stringify(current) !== JSON.stringify(preview))
+          throw new Error(
+            "Resource inventory changed; show a fresh preview and require PROCEED_CLEAN_UP again",
+          );
+        const removed = [];
+        const preserved = current.resources.filter(
+          (resource) => resource.state === "preserved",
         );
-      const removed = [];
-      const preserved = current.resources.filter(
-        (resource) => resource.state === "preserved",
-      );
-      const order = [
-        "container",
-        "volume",
-        "network",
-        "ios-simulator",
-        "android-emulator",
-        "image",
-      ];
-      try {
-        for (const kind of order)
-          for (const resource of current.resources.filter(
-            (item) => item.entry.kind === kind,
-          )) {
-            if (resource.state === "preserved") continue;
-            const entry = resource.entry;
-            const manifest = current.manifests.find(
-              (item) => item.taskId === resource.taskId,
-            );
-            const provider = this.provider(entry);
-            const providerContext = {
-              workspace: current.workspace,
-              plan: manifest.plan,
-            };
-            const status =
-              entry.provider.type === "docker"
-                ? await provider.verify(
-                    entry,
-                    ownershipLabels(
-                      { workspace: current.workspace },
-                      manifest,
-                      entry,
-                    ),
-                    new Set(
-                      current.resources
-                        .filter((item) => item.entry.kind === "container")
-                        .map((item) => item.entry.locator.id),
-                    ),
-                  )
-                : await provider.verify(entry, providerContext);
-            if (status.state === "preserved")
-              throw new Error(
-                "Resource use changed during deletion; stop and preview again",
+        const order = [
+          "container",
+          "volume",
+          "network",
+          "ios-simulator",
+          "android-emulator",
+          "image",
+        ];
+        try {
+          for (const kind of order)
+            for (const resource of current.resources.filter(
+              (item) => item.entry.kind === kind,
+            )) {
+              if (resource.state === "preserved") continue;
+              const entry = resource.entry;
+              const manifest = current.manifests.find(
+                (item) => item.taskId === resource.taskId,
               );
-            if (status.state !== "absent")
-              await provider.remove(entry, providerContext);
-            const after =
-              entry.provider.type === "docker"
-                ? await this.docker.inspect(
-                    entry.kind,
-                    entry.kind === "volume"
-                      ? entry.locator.name
-                      : entry.locator.id,
-                    entry.provider,
-                  )
-                : (await provider.verify(entry, providerContext)).state !==
-                  "absent";
-            if (after)
-              throw new Error("Resource deletion postcondition failed");
-            entry.state = "removed";
-            await writeManifestUnlocked(
-              {
+              const provider = this.provider(entry);
+              const nativeContext = {
                 workspace: current.workspace,
                 plan: manifest.plan,
-                executionId: entry.executionId,
-              },
-              manifest,
-            );
-            removed.push(entry.id);
-          }
-      } catch (cause) {
-        const error = new Error(
-          `Resource cleanup stopped after ${removed.length} removals; keep plan and JSON evidence. ${cause.message}`,
-        );
-        error.removed = removed;
-        throw error;
-      }
-      return { cancelled: false, removed, preserved };
-    });
+              };
+              const artifact = providerArtifact(
+                entry,
+                current.stores.find(({ plan }) => plan === manifest.plan),
+              );
+              const status =
+                entry.provider.type === "docker"
+                  ? await provider.verify(
+                      entry,
+                      ownershipLabels(
+                        { workspace: current.workspace },
+                        manifest,
+                        entry,
+                      ),
+                      new Set(
+                        current.resources
+                          .filter((item) => item.entry.kind === "container")
+                          .map((item) => item.entry.locator.id),
+                      ),
+                    )
+                  : await provider.verify(entry, nativeContext, artifact);
+              if (status.state === "preserved")
+                throw new Error(
+                  "Resource use changed during deletion; stop and preview again",
+                );
+              if (status.state !== "absent")
+                await provider.remove(entry, nativeContext, artifact);
+              const after =
+                entry.provider.type === "docker"
+                  ? await this.docker.inspect(
+                      entry.kind,
+                      entry.kind === "volume"
+                        ? entry.locator.name
+                        : entry.locator.id,
+                      entry.provider,
+                    )
+                  : (await provider.verify(entry, nativeContext, artifact))
+                      .state !== "absent";
+              if (after)
+                throw new Error("Resource deletion postcondition failed");
+              entry.state = "removed";
+              await writeManifestUnlocked(
+                {
+                  workspace: current.workspace,
+                  plan: manifest.plan,
+                  executionId: entry.executionId,
+                },
+                manifest,
+              );
+              removed.push(entry.id);
+            }
+        } catch (cause) {
+          const error = new Error(
+            `Resource cleanup stopped after ${removed.length} removals; keep plan and JSON evidence. ${cause.message}`,
+          );
+          error.removed = removed;
+          throw error;
+        }
+        return { cancelled: false, removed, preserved };
+      },
+    );
   }
 }
