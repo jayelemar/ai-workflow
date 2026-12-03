@@ -441,7 +441,21 @@ export class AndroidProvider {
         timeout: 8000,
         maxBuffer: 8 * 1024 * 1024,
       },
-    ).catch(() => {
+    ).catch((error) => {
+      if (
+        error.code === "EPERM" ||
+        error.code === "EACCES" ||
+        /^rtk: Failed to execute command: ps: (?:Operation not permitted|Permission denied)(?: \(os error (?:1|13)\))?\r?$/m.test(
+          error.stderr ?? "",
+        )
+      ) {
+        throw Object.assign(
+          new Error(
+            "Android host process inspection was denied. Retry the resource command with approved host process access.",
+          ),
+          { code: "ANDROID_PROCESS_INSPECTION_DENIED" },
+        );
+      }
       throw new Error("Cannot establish Android emulator availability");
     });
     const processes = stdout.split("\n");

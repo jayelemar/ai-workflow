@@ -160,6 +160,21 @@ group dependency links under `node_modules` and show at most five example
 paths per group, with counts for omitted links. Do not dump individual dependency
 links. State explicitly: Contained links will be removed; external targets remain untouched.
 
+### Android Host Process Access
+
+If inventory reports `Android host process inspection was denied`, use the
+client's command-level approval to retry the canonical helper's `inventory`
+command with the same workspace and exact plan arguments. Request access for
+the helper invocation because its child process performs the host check. If
+approval is unavailable or the retry fails, report the unverified state and
+stop before selection or confirmation.
+
+Use equivalent approved access for subsequent inventory checks,
+`cleanup-confirmed`, and file-phase verification when they inspect Android
+resources. Keep the exact preview and confirmation requirements. If a provider
+check fails after removal starts, follow the partial-cleanup procedure in
+[Delete and Verify](#delete-and-verify).
+
 ## Confirm and Recheck
 
 After a valid scope command and its required bullet summary, ask exactly:

@@ -140,6 +140,39 @@ test("Android cleanup verifies the private AVD proof across serialization and re
   assert.ok((await stat(unrelated)).isDirectory());
 });
 
+test("Android reports denied process inspection and keeps emulator state unknown", async () => {
+  const deniedErrors = [
+    { code: "EPERM" },
+    { code: "EACCES" },
+    {
+      code: 1,
+      stderr:
+        "rtk: Failed to execute command: ps: Operation not permitted (os error 1)\n",
+    },
+  ];
+  const entry = { locator: { name: "fixture" } };
+  const storage = { data: "/tmp/android-owned/fixture.avd" };
+  for (const error of deniedErrors) {
+    const provider = new AndroidProvider({
+      run: async () => {
+        throw Object.assign(new Error("Process command failed"), error);
+      },
+    });
+    await assert.rejects(provider.runtime(entry, storage), {
+      code: "ANDROID_PROCESS_INSPECTION_DENIED",
+      message: /Retry the resource command with approved host process access/,
+    });
+  }
+  const provider = new AndroidProvider({
+    run: async () => {
+      throw new Error("Process command timed out");
+    },
+  });
+  await assert.rejects(provider.runtime(entry, storage), {
+    message: "Cannot establish Android emulator availability",
+  });
+});
+
 test("Android blocks implicitly targeted test clients and verifies the guest before shutdown", async () => {
   const data = "/tmp/android-owned/fixture.avd";
   const entry = {
