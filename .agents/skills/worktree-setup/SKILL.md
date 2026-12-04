@@ -76,7 +76,7 @@ Use `<workspace>/.worktrees/<plan-name>/` as `<task-root>`:
 | One          | Native Git worktree    | `<task-root>`                                        |
 | Multiple     | Coordination directory | `<workspace>/.worktrees/<plan-name>/<repository-id>` |
 
-Keep repository IDs unique and safe. Reserve `.ai`, `.agents`, `docs`,
+Keep repository IDs unique and safe. Reserve `.ai`, `.agents`, `.codex`, `docs`,
 `AGENTS.md`, and `AGENTS.override.md` for control context. In multiple-repository
 setups, repository files belong only in their native child worktrees.
 
@@ -112,7 +112,8 @@ After context selection and every repository and context preflight pass:
    `workspace`, `task_root`, `workflow_head`, and the three preflighted arrays.
    Recheck containment, types, exclusions, and source stability immediately
    before running. It owns independent cloning, the exact-file overlay,
-   source-deletion handling, and all managed relative task-local skill links.
+   source-deletion handling, the task-root Codex config, and all managed
+   relative task-local skill links.
    It also installs local Git excludes for copied control context in a
    single-repository worktree and verifies that untracked context is hidden.
    Do not duplicate its mechanics or copy source project-root skill links.
@@ -128,7 +129,7 @@ After context selection and every repository and context preflight pass:
    source identity in the handoff under
    [Task Resources](../../../instructions/shared/task-resources.md); the future
    execution initializes only immediately before its first resource allocation.
-   The launcher opens the execution session in Full Access at the task root.
+   The launcher opens Codex at the task root so it loads the worktree config.
    Identify required local Docker and browser checks from the plan for the
    execution handoff. The executing session verifies its effective permissions
    and runs these checks under [Worktree startup](../../../instructions/shared/task-resources.md#worktree-startup).
@@ -180,7 +181,7 @@ it. Use plain `tmux`, without an RTK prefix or wrapper. Keep both panes at the
 task root, the 67% horizontal split, and one session for multiple repositories.
 Single-repository commands run directly at the root; multiple-repository commands
 must explicitly select or enter the intended child by repository ID.
-The first pane starts the local Codex CLI in Full Access and keeps focus.
+The first pane starts the local Codex CLI and keeps focus.
 Verify the session using Worktree startup and paste the first block into Codex.
 If CLI startup fails, the pane shows the error and returns to a shell. The second
 pane is a shell. For a custom or managed client, open the same task root with
@@ -188,7 +189,7 @@ that client's approved Full Access setting and use the first block as the
 execution prompt.
 
 ```bash
-tmux new-session -s '<project-title> <plan-name>' -c '<task-root>' -- sh -c '"$@" || exec "${SHELL:-/bin/sh}"' sh rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":danger-full-access"' \; split-window -d -t '<project-title> <plan-name>:' -h -p 67 -c '<task-root>'
+tmux new-session -s '<project-title> <plan-name>' -c '<task-root>' -- sh -c '"$@" || exec "${SHELL:-/bin/sh}"' sh rtk proxy codex -C '<task-root>' \; split-window -d -t '<project-title> <plan-name>:' -h -p 67 -c '<task-root>'
 ```
 
 Blocked or partial setup returns only `Error:` with every independently discoverable

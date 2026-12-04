@@ -86,10 +86,11 @@ $teacher
 Use native Execute plan, `/goal`, or a normal request to implement a saved plan.
 All follow the same execution rules; controlled work requires independent final review.
 Prepare worktrees after saving the plan and before starting its Goal. Run the
-handoff's tmux launcher to open Codex in Full Access at the task root, then
+handoff's tmux launcher to open Codex with the task root's Full Access config, then
 paste the execution prompt into that session. Matching interrupted
 setups can be resumed after Git and context verification. Setup finishes with
-copied `.ai/`, `.agents/`, and `AGENTS.override.md` excluded from application Git
+copied `.ai/`, `.agents/`, `AGENTS.override.md`, and the generated
+`.codex/config.toml` excluded from application Git
 status through repository-local rules shared by its worktrees. Tracked files
 remain visible, and the nested `.ai` keeps its own Git status. Setup provides
 verified isolation and selected context, without workflow health or dependency
@@ -221,7 +222,7 @@ recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 
 | Entry/state                         | Expected result                                                                                                                          | Verification / prerequisites                                                                                                                                                                             |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Worktree startup                    | The launcher starts Codex in Full Access at the task root. Run required Docker and loopback checks before provisioning or browser tests. | Check `/status`, `/permissions`, and applicable probes in the execution session. Client-managed rules apply. Existing parent-backed plans use `check-writes --full-access`.                              |
+| Worktree startup                    | The task-root config sets Full Access. Run required Docker and loopback checks before provisioning resources or launching browser tests. | Check `/status`, `/permissions`, and applicable probes in the execution session. Client-managed rules apply. Existing parent-backed plans use `check-writes --full-access`.                              |
 | Main or prepared-worktree execution | First allocation initializes the plan's one authoritative manifest. Children receive exact context                                       | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`                                                                                             |
 | New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact      | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback              |
 | Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion       | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                                           |

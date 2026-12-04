@@ -47,7 +47,7 @@ prune, or overwrite source state. Record source branch/HEAD, status, index bytes
 and selected-file bytes/modes/timestamps before mutation; compare again afterward
 without printing sensitive data. Expected source Git administration changes are
 worktree registrations, newly created task branches, and local context excludes.
-The context-copy procedure may append its three managed root rules to
+The context-copy procedure may append its managed root rules to
 the application repository's shared `info/exclude`. This can hide previously
 untracked control context in source status; preserve its bytes and every other
 source status entry. Inspect that exclude path before worktree creation: require
@@ -63,13 +63,15 @@ For every existing target, require all of the following before any creation:
 - Its branch equals the requested safe branch and its `HEAD` equals the exact
   resolved base commit. A branch advanced by implementation is a conflict.
 - All tracked application files and the application index are clean. In a single
-  repository, only selected control files and the exact managed links may
+  repository, only selected control files, the generated `.codex/config.toml`,
+  and the exact managed links may
   appear as untracked additions; permit ignored context only after inventorying
   it too. Reject other additions, including ignored artifacts. In multiple
   repositories each child must be completely clean, including ignored additions.
 - Single-repository roots contain only the base checkout plus selected control
-  context. Multiple-repository coordination roots contain only expected child
-  targets, selected control context, and their necessary real directory ancestors.
+  context and the generated Codex config. Multiple-repository coordination roots
+  contain only expected child targets, selected control context, the generated
+  Codex config, and their necessary real directory ancestors.
   Reject unexpected entries and conflicting files, links, or ancestors.
 
 An absent task root with an existing branch is a collision, not proof of an
@@ -106,7 +108,8 @@ files, accept Git-normalized checkout bytes only when both source and destinatio
 match that same baseline object; always copy exact selected source bytes. Reject hard-linked destination
 context files; task edits must remain independent of sources.
 Exact relative skill links are reusable even if copying their targets was
-interrupted. Do not replace them. Reject incompatible source changes, unexpected
+interrupted. Reuse the generated Codex config only when its bytes match the
+intended config. Reject incompatible source changes, unexpected
 task edits, conflicting links, and unprovable state. Preserve selected metadata;
 skip already correct files. No saved retry state, manifest, or sidecar is used.
 
@@ -129,6 +132,9 @@ canonical or explicitly selected and excluded files are absent. Verify root/cust
 routing resolves within the task root. Verify all managed `.agents/skills/` entries
 are relative links to `../../.ai/.agents/skills/<skill-name>` and resolve within
 the task-local `.ai/.agents/skills/`. Preserve unrelated `.agents/` files and skills.
+Verify that the generated task-root `.codex/config.toml` contains the Full Access
+profile and the workflow's model defaults, or that the tracked application config
+still matches the base checkout.
 
 Verify `.ai` resolves to its own Git top level at the recorded commit, its `.git`
 and resolved common Git directory are that same local directory, no `commondir`
@@ -144,8 +150,9 @@ workflow source. Implementation owns dependency setup and application validation
 separately requested environment setup remains subject to its own authority.
 
 Recheck every prepared checkout against the retry invariants above. In a
-single-repository task, require `.ai/`, untracked `.agents/` entries, and
-`AGENTS.override.md` to be effectively ignored through the context-copy
+single-repository task, require `.ai/`, untracked `.agents/` entries,
+`AGENTS.override.md`, and the generated `.codex/config.toml` to be effectively
+ignored through the context-copy
 procedure's local excludes. Verify with `git ls-files --others --exclude-standard`
 for those paths and inventory ignored context separately; ignoring must never
 replace structural verification. Require tracked application files clean with

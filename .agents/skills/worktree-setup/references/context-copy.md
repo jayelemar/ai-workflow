@@ -16,9 +16,14 @@ All Git children in this procedure disable replacement lookup so recorded
 commits, trees, and attribute blobs retain their stored meaning. Replacement
 refs, including alternate namespaces, are preserved without influencing proof.
 
+Install `<task-root>/.codex/config.toml` with the Full Access profile and the
+model defaults from the workflow's `.codex/config.toml`. Preserve an existing
+tracked application config. Reuse an identical generated file on retry.
+
 For a native single-repository task root, append missing root rules for `.ai/`,
-`.agents/`, and `AGENTS.override.md` to Git's resolved `info/exclude`. Git shares
-this file across the repository's worktrees, including the source checkout.
+`.agents/`, `AGENTS.override.md`, and the generated `.codex/config.toml` to Git's
+resolved `info/exclude`. Git shares this file across the repository's worktrees,
+including the source checkout.
 Preserve existing rules and tracked files; never edit tracked `.gitignore` files.
 Coordination roots have no application Git metadata to update. Verify effective
 ignoring after copying; conflicting higher-priority ignore rules block completion.
@@ -113,8 +118,12 @@ const sourceSkillsSafe = sourceSafe && check(() => {
 let applicationExclude = null;
 let applicationExcludeContent = '';
 const contextRules = ['/.ai/', '/.agents/', '/AGENTS.override.md'];
+const codexConfig = '.codex/config.toml';
+let trackedCodexConfig = false;
 if (taskSafe && info(path.join(taskRoot, '.git'))) check(() => {
   assert(git(taskRoot, 'rev-parse', '--show-toplevel') === taskRoot, 'context exclude requires the native task root');
+  const tracked = git(taskRoot, 'ls-files', '-z', '--', '.codex').split('\0');
+  trackedCodexConfig = tracked.includes(codexConfig) || tracked.includes('.codex');
   const common = git(taskRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   assert(checkRoot(common), 'unsafe application common Git directory');
   const infoDirectory = path.join(common, 'info');
@@ -125,6 +134,16 @@ if (taskSafe && info(path.join(taskRoot, '.git'))) check(() => {
   assert(resolved === path.join(infoDirectory, 'exclude'), 'unexpected application exclude path');
   applicationExclude = resolved;
   applicationExcludeContent = stat ? fs.readFileSync(resolved, 'utf8') : '';
+});
+let worktreeConfig;
+if (sourceSafe && taskSafe && !trackedCodexConfig) check(() => {
+  const defaults = fs.readFileSync(safe(source, codexConfig), 'utf8');
+  const content = `default_permissions = ":danger-full-access"\n${defaults}`;
+  const file = safe(taskRoot, codexConfig, true);
+  const stat = info(file);
+  assert(!stat || (stat.nlink === 1 && fs.readFileSync(file, 'utf8') === content), 'conflicting worktree Codex config');
+  worktreeConfig = { file, content, exists: !!stat };
+  contextRules.push(`/${codexConfig}`);
 });
 if (sourceSkillsSafe) for (const skill of skills) check(() => {
   directory(path.join(source, '.agents/skills', skill));
@@ -300,6 +319,10 @@ for (const [from, to] of copies) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   run('proxy', 'cp', '-p', '--', from, to);
 }
+if (worktreeConfig && !worktreeConfig.exists) {
+  fs.mkdirSync(path.dirname(worktreeConfig.file), { recursive: true });
+  fs.writeFileSync(worktreeConfig.file, worktreeConfig.content, { flag: 'wx' });
+}
 for (const skill of skills) {
   directory(path.join(target, '.agents/skills', skill));
   safe(target, `.agents/skills/${skill}/SKILL.md`);
@@ -317,7 +340,7 @@ if (applicationExclude) {
     const separator = applicationExcludeContent && !applicationExcludeContent.endsWith('\n') ? '\n' : '';
     fs.appendFileSync(applicationExclude, `${separator}${missing.join('\n')}\n`);
   }
-  assert(!git(taskRoot, 'ls-files', '--others', '--exclude-standard', '--', '.ai', '.agents', 'AGENTS.override.md'),
+  assert(!git(taskRoot, 'ls-files', '--others', '--exclude-standard', '--', '.ai', '.agents', 'AGENTS.override.md', codexConfig),
     'control context is still visible to Git; inspect higher-priority ignore rules');
 }
 NODE
