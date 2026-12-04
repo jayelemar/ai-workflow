@@ -791,7 +791,7 @@ export async function worktreeResourcePaths({ workspace, plan, root }) {
   const store = await storeForPlan(workspace, plan);
   if (store.root !== workspace || (!store.exists && !store.record.taskId))
     fail(
-      "This worktree does not need parent resource permissions; open it with ordinary worktree permissions",
+      "This worktree uses task-local resource records; open it with the standard worktree launcher",
     );
   await readAt(workspace, plan, store);
   return {
@@ -807,23 +807,28 @@ export async function prepareResourceParents(paths) {
   await ensureDirectory(path.dirname(path.dirname(paths.manifest)));
 }
 
-export async function checkWorktreeResourceWrites(input) {
+export async function checkWorktreeResourceWrites(
+  input,
+  { fullAccess = false } = {},
+) {
   const { workspace, plan } = input;
   const paths = await worktreeResourcePaths(input);
-  const instructions = path.join(workspace, ".ai", "AGENTS.md");
-  await noSymlinks(instructions);
-  const writable = await open(
-    instructions,
-    constants.O_WRONLY | constants.O_NOFOLLOW,
-  ).catch((error) => {
-    if (["EACCES", "EPERM", "EROFS"].includes(error.code)) return null;
-    throw error;
-  });
-  if (writable) {
-    await writable.close();
-    fail(
-      "Source workflow instructions must be read-only in the worktree execution session",
-    );
+  if (!fullAccess) {
+    const instructions = path.join(workspace, ".ai", "AGENTS.md");
+    await noSymlinks(instructions);
+    const writable = await open(
+      instructions,
+      constants.O_WRONLY | constants.O_NOFOLLOW,
+    ).catch((error) => {
+      if (["EACCES", "EPERM", "EROFS"].includes(error.code)) return null;
+      throw error;
+    });
+    if (writable) {
+      await writable.close();
+      fail(
+        "Source workflow instructions must be read-only in a scoped worktree execution session",
+      );
+    }
   }
 
   try {

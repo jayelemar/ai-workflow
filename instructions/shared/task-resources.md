@@ -16,24 +16,26 @@ even when a provider plugin is installed; reject them before any allocation.
 
 ## Worktree startup
 
-Start the session at the prepared task root, whether it is a native Git worktree
-or a coordination directory with child worktrees. With the local CLI's built-in
-permissions, start the ordinary session with:
+Start Codex in Full Access at the prepared task root, whether it is a native
+Git worktree or a coordination directory with child worktrees. The worktree
+handoff launches the CLI there. To open an existing task root directly, run:
 
 ```bash
-rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":workspace"' --ask-for-approval on-request
+rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":danger-full-access"'
 ```
 
-Use the client's approved policy for custom or managed sessions. Preserve the
-client's configured approval reviewer. For existing parent-backed tasks that need
-tracked resources, use their [scoped startup](#existing-parent-backed-plans).
-Verify the effective workspace permissions and approval policy in the session
-that will execute the task. In the interactive CLI, check `/status` for the
-working directory and `/permissions` for the active permissions. Confirm that
-the prepared checkouts are writable and the original workspace is read-only,
-subject to the existing parent-backed exceptions. The nested workflow config at
-`.ai/.codex/config.toml` is part of the workflow checkout. The client's active
-policy determines access from the task root.
+Use the client's approved Full Access setting for custom or managed sessions.
+In the execution session, verify the working directory and approval policy
+with `/status` and the sandbox with `/permissions`. If a legacy
+`sandbox_mode` setting takes precedence on an unmanaged CLI, use
+`--sandbox danger-full-access` in place of the profile option for that invocation.
+If a managed policy restricts Full Access, ask the administrator to allow
+the Full Access profile for the session at the same task root.
+
+Full Access applies beyond the worktree. Limit plan-owned edits to the prepared
+checkouts and task-local records. Treat the original workspace as read-only
+except for the authorized records of [existing parent-backed plans](#existing-parent-backed-plans).
+The client's configured approval policy and reviewer still apply.
 
 When the original helper initializes the first resource, it verifies the source
 identity and Git registrations and writes the new worktree-local manifest, lock,
@@ -41,9 +43,10 @@ and plan marker inside the task root.
 
 ### Check Docker and loopback access
 
-From that same Codex session, run only the checks the plan requires. Finish them
-before initializing resource tracking or starting the affected tests. These
-checks also apply to browser-only tasks that need no tracked resources.
+From the Codex session that will execute the plan, run only the checks it
+requires. Finish them before initializing resource tracking or starting the
+affected tests. This applies to main checkouts, worktrees, and browser-only
+tasks that need no tracked resources.
 
 - For local Docker, confirm that `docker` is available. Resolve the endpoint as
   the resource helper does. A nonempty `DOCKER_HOST` takes precedence. Otherwise,
@@ -104,42 +107,24 @@ for recovery.
 ### Existing parent-backed plans
 
 The existing source manifest or marker keeps the plan on its original storage
-path. Use the scoped startup below when that plan's worktree needs a tracked
-device or service. It grants writes to the source artifact directory, lock,
-source plan, and marker staging file. Shared workflow files, application source,
-unrelated task files, and source Git metadata stay read-only.
+path. Start at the prepared task root in Full Access. Limit writes in the source
+workspace to `.ai/artifacts/<plan-name>/`, `.ai/tmp/task-resources.lock`,
+`.ai/plans/<plan-name>.md`, and its atomic staging file
+`.ai/plans/.task-resources-<plan-name>.tmp`. The helper prepares the ignored
+lock directory when needed.
 
-- For the local Codex CLI using the built-in workspace permissions, run the
-  original helper's scoped launcher in the operator terminal.
+When the plan needs tracked resources, run the original helper's write check
+from the execution session:
 
-  ```bash
-  rtk proxy fnm exec --using=22.23.1 -- node '<source-workspace>/.ai/scripts/resources/task-resources.mjs' launch-codex --workspace '<source-workspace>' --plan '.ai/plans/<plan-name>.md' --root '<task-root>'
-  ```
+```bash
+rtk proxy fnm exec --using=22.23.1 -- node '<source-workspace>/.ai/scripts/resources/task-resources.mjs' check-writes --workspace '<source-workspace>' --plan '.ai/plans/<plan-name>.md' --root '<task-root>' --full-access
+```
 
-  The launcher uses a session-only permission profile and runs a sandbox check
-  before opening a new Codex session. It can prepare the ignored runtime
-  directories on first use. No resource record or execution context exists
-  until `init` succeeds. The launcher uses the existing workspace network and
-  approval defaults.
-
-- For a custom or managed client, the client must apply an approved scoped
-  policy. The task-specific grants cover `.ai/artifacts/<plan-name>/`,
-  `.ai/tmp/task-resources.lock`, `.ai/plans/<plan-name>.md`, and its atomic
-  staging file `.ai/plans/.task-resources-<plan-name>.tmp` in the original
-  workspace. The runtime parents `.ai/artifacts/` and `.ai/tmp/` must exist.
-  A repository handoff alone does not grant access.
-- Run the same command with `check-writes` in place of `launch-codex` at
-  execution startup. It uses the lock, checks writable existing files, and
-  exercises a temporary rename inside the artifact directory. The probes
-  create no ownership record or plan marker. Custom policies must also permit
-  renaming over the exact source plan and manifest paths. The first `init`
-  performs those replacements before provisioning. Leave this check out of
-  tasks that need no tracked resources.
-- A denied write names the blocked path. If the client cannot apply the grant
-  to the current session, start a fresh scoped session from the saved
-  task-local plan in the existing worktree. Confirm the same source workspace,
-  plan, and execution root. The saved plan is sufficient for this handoff. An
-  unverified or unsupported client must stop before allocation.
+The check uses the lock, checks existing files, and exercises a temporary
+rename inside the artifact directory without creating an ownership record or
+plan marker. Before provisioning, `init` writes the manifest and updates the
+plan when it needs to add a marker. If the check reports a denied write, resolve
+access to the named path and rerun it from the same task root.
 
 ## Rules
 
