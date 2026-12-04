@@ -26,11 +26,25 @@ rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":danger-fu
 
 Use the client's approved Full Access setting for custom or managed sessions.
 In the execution session, verify the working directory and approval policy
-with `/status` and the sandbox with `/permissions`. If a legacy
-`sandbox_mode` setting takes precedence on an unmanaged CLI, use
+with `/status` and the sandbox with `/permissions`. Keep worktree execution
+blocked until the active turn confirms effective Full Access at the prepared
+task root, even if a Docker probe succeeds with or without command approval.
+
+If the picker shows Full Access while the active turn reports `workspace-write`,
+ask the operator to start a fresh turn in the same chat at the same task root.
+Recheck the task root and effective permissions in that turn using the client's
+status and permissions controls. When the fresh turn confirms effective Full
+Access, run the plan's required startup checks before continuing.
+
+If the fresh turn still reports `workspace-write`, keep execution blocked and
+report the selected profile, effective profile, and task root for client or
+configuration troubleshooting.
+
+If the client identifies a managed restriction on Full Access, ask the
+administrator to allow the profile for the session at the same task root.
+
+If a legacy `sandbox_mode` setting takes precedence on an unmanaged CLI, use
 `--sandbox danger-full-access` in place of the profile option for that invocation.
-If a managed policy restricts Full Access, ask the administrator to allow
-the Full Access profile for the session at the same task root.
 
 Full Access applies beyond the worktree. Limit plan-owned edits to the prepared
 checkouts and task-local records. Treat the original workspace as read-only
