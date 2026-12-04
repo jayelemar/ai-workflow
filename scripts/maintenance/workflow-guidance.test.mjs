@@ -402,6 +402,29 @@ test("worktree handoffs use Full Access and retain resource preflight", async ()
     worktree,
     /verify the working directory and approval policy\s+with `\/status` and the sandbox with `\/permissions`/,
   );
+  const permissionGuidance = worktree
+    .split("### Check Docker and loopback access\n")[0]
+    .replaceAll(/\s+/g, " ");
+  assert.match(
+    permissionGuidance,
+    /Keep worktree execution blocked until the active turn confirms effective Full Access at the prepared task root, even if a Docker probe succeeds with or without command approval/,
+  );
+  assert.match(
+    permissionGuidance,
+    /If the picker shows Full Access while the active turn reports `workspace-write`, ask the operator to start a fresh turn in the same chat at the same task root\. Recheck the task root and effective permissions in that turn/,
+  );
+  assert.match(
+    permissionGuidance,
+    /When the fresh turn confirms effective Full Access, run the plan's required startup checks before continuing/,
+  );
+  assert.match(
+    permissionGuidance,
+    /If the fresh turn still reports `workspace-write`, keep execution blocked and report the selected profile, effective profile, and task root for client or configuration troubleshooting/,
+  );
+  assert.match(
+    permissionGuidance,
+    /If the client identifies a managed restriction on Full Access, ask the administrator to allow the profile for the session at the same task root/,
+  );
   assert.match(worktree, /configured approval policy and reviewer still apply/);
   assert.match(worktree, /Full Access applies beyond the worktree/);
   assert.match(worktree, /A nonempty `DOCKER_HOST` takes precedence/);
@@ -419,7 +442,6 @@ test("worktree handoffs use Full Access and retain resource preflight", async ()
   assert.match(worktree, /listen\(0, "127\.0\.0\.1"\)/);
   assert.match(worktree, /stop before `init` or the affected test/);
   assert.match(worktree, /Name\s+the blocked permission/);
-  assert.match(worktree, /administrator[\s\S]+same task root/);
   assert.match(parentBacked, /Start at the prepared task root in Full Access/);
   assert.match(
     parentBacked,
