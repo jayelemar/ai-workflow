@@ -28,6 +28,10 @@ const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
+const workflowConfig = await readFile(
+  path.join(root, ".codex/config.toml"),
+  "utf8",
+);
 const procedure = await readFile(
   path.join(root, ".agents/skills/worktree-setup/references/context-copy.md"),
   "utf8",
@@ -151,7 +155,7 @@ async function fixture(
     "README.md": "Workflow readme\n",
     "pnpm-workspace.yaml": "allowBuilds:\n  esbuild: false\n",
     ".node-version": "22.23.1\n",
-    ".codex/config.toml": 'model = "fixture"\n',
+    ".codex/config.toml": workflowConfig,
     ".husky/pre-commit":
       "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health\n",
     ".husky/pre-push":
@@ -493,9 +497,13 @@ for (const count of [1, 2]) {
     await rm(path.join(f.workflow, "node_modules"), { recursive: true });
     const before = await sourceState(f);
     const taskRoot = await prepare(f);
+    assert.match(
+      workflowConfig,
+      /^default_permissions = ":danger-full-access"$/m,
+    );
     assert.equal(
       await readFile(path.join(taskRoot, ".codex/config.toml"), "utf8"),
-      'default_permissions = ":danger-full-access"\nmodel = "fixture"\n',
+      workflowConfig,
     );
     for (const relative of [
       ...f.localFiles,
@@ -948,7 +956,7 @@ for (const count of [1, 2]) {
     if (count > 1)
       assert.equal(
         await readFile(path.join(taskRoot, ".codex/config.toml"), "utf8"),
-        'default_permissions = ":danger-full-access"\nmodel = "fixture"\n',
+        workflowConfig,
       );
     assert.deepEqual(await sourceState(f), before);
   });

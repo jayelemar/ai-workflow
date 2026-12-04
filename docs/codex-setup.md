@@ -192,12 +192,12 @@ path behavior, see [Codex approvals and security](https://learn.chatgpt.com/docs
 
 ## Runtime Configuration
 
-The repository `.codex/config.toml` sets trusted `.ai` sessions' default model
-to `gpt-6.1-sol` and otherwise unconfigured sub-agents to `gpt-6.1-sol` with
-`high` reasoning, independently of parent effort. Setup copies these defaults
-for containing-workspace sessions; nested config alone does not apply above
-`.ai`. Restart Codex from the trusted project root. Higher-priority runtime and
-command-line settings still apply. See [project configuration](https://learn.chatgpt.com/docs/config-file/config-advanced).
+The repository `.codex/config.toml` selects Full Access for trusted sessions
+and sets their model and subagent defaults. Project setup copies this file to
+the containing workspace. Worktree setup copies it to the task root where the
+application does not already track a config. Restart Codex from the trusted
+project root. Higher-priority runtime settings and managed policy still apply.
+See [project configuration](https://learn.chatgpt.com/docs/config-file/config-advanced).
 
 ## Subagent Roles and Dispatch
 

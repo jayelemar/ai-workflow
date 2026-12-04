@@ -16,9 +16,8 @@ All Git children in this procedure disable replacement lookup so recorded
 commits, trees, and attribute blobs retain their stored meaning. Replacement
 refs, including alternate namespaces, are preserved without influencing proof.
 
-Install `<task-root>/.codex/config.toml` with the Full Access profile and the
-model defaults from the workflow's `.codex/config.toml`. Preserve an existing
-tracked application config. Reuse an identical generated file on retry.
+Copy `.ai/.codex/config.toml` byte-for-byte to `<task-root>/.codex/config.toml`.
+Preserve an existing tracked application config. Reuse an identical copy on retry.
 
 For a native single-repository task root, append missing root rules for `.ai/`,
 `.agents/`, `AGENTS.override.md`, and the generated `.codex/config.toml` to Git's
@@ -137,11 +136,10 @@ if (taskSafe && info(path.join(taskRoot, '.git'))) check(() => {
 });
 let worktreeConfig;
 if (sourceSafe && taskSafe && !trackedCodexConfig) check(() => {
-  const defaults = fs.readFileSync(safe(source, codexConfig), 'utf8');
-  const content = `default_permissions = ":danger-full-access"\n${defaults}`;
+  const content = fs.readFileSync(safe(source, codexConfig));
   const file = safe(taskRoot, codexConfig, true);
   const stat = info(file);
-  assert(!stat || (stat.nlink === 1 && fs.readFileSync(file, 'utf8') === content), 'conflicting worktree Codex config');
+  assert(!stat || (stat.nlink === 1 && fs.readFileSync(file).equals(content)), 'conflicting worktree Codex config');
   worktreeConfig = { file, content, exists: !!stat };
   contextRules.push(`/${codexConfig}`);
 });

@@ -132,9 +132,8 @@ canonical or explicitly selected and excluded files are absent. Verify root/cust
 routing resolves within the task root. Verify all managed `.agents/skills/` entries
 are relative links to `../../.ai/.agents/skills/<skill-name>` and resolve within
 the task-local `.ai/.agents/skills/`. Preserve unrelated `.agents/` files and skills.
-Verify that the generated task-root `.codex/config.toml` contains the Full Access
-profile and the workflow's model defaults, or that the tracked application config
-still matches the base checkout.
+Verify that the task-root `.codex/config.toml` is a byte-exact copy of the
+workflow config, or that the tracked application config matches the base checkout.
 
 Verify `.ai` resolves to its own Git top level at the recorded commit, its `.git`
 and resolved common Git directory are that same local directory, no `commondir`
