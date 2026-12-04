@@ -89,7 +89,11 @@ const init = async (directory, objectFormat) => {
   git(directory, "config", "user.name", "Disposable Fixture");
 };
 
-async function fixture(t, count, { workflowObjectFormat } = {}) {
+async function fixture(
+  t,
+  count,
+  { workflowObjectFormat, applicationConfig = count > 1 } = {},
+) {
   const workspace = await realpath(
     await mkdtemp(path.join(tmpdir(), "worktree-context-")),
   );
@@ -110,11 +114,12 @@ async function fixture(t, count, { workflowObjectFormat } = {}) {
     await init(source);
     await put(source, ".gitignore", ".ai/\n.worktrees/\nAGENTS.override.md\n");
     await put(source, "app.txt", "application baseline\n");
-    await put(
-      source,
-      ".codex/config.toml",
-      '# Project configuration\nmodel = "custom"\n',
-    );
+    if (applicationConfig)
+      await put(
+        source,
+        ".codex/config.toml",
+        '# Project configuration\nmodel = "custom"\n',
+      );
     if (count === 1) {
       await put(source, "AGENTS.md", "Existing root guidance.\n");
       await put(source, ".agents/README.md", "Keep custom agent guidance.\n");
@@ -316,6 +321,7 @@ async function preflight(f, plan = "selected-fix", branch = `fix/${plan}`) {
               (f.localFiles.includes(relative) ||
                 f.workspaceFiles.includes(relative) ||
                 relative.startsWith(".ai/") ||
+                relative === ".codex/config.toml" ||
                 managedSkills.some(
                   (skill) => relative === `.agents/skills/${skill}`,
                 )),
@@ -378,6 +384,7 @@ async function preflight(f, plan = "selected-fix", branch = `fix/${plan}`) {
         ...f.sources.map((p) => path.basename(p)),
         ".ai",
         ".agents",
+        ".codex",
         ...f.workspaceFiles.map((p) => p.split("/")[0]),
       ]);
       for (const name of await readdir(taskRoot))
@@ -486,6 +493,10 @@ for (const count of [1, 2]) {
     await rm(path.join(f.workflow, "node_modules"), { recursive: true });
     const before = await sourceState(f);
     const taskRoot = await prepare(f);
+    assert.equal(
+      await readFile(path.join(taskRoot, ".codex/config.toml"), "utf8"),
+      'default_permissions = ":danger-full-access"\nmodel = "fixture"\n',
+    );
     for (const relative of [
       ...f.localFiles,
       ...f.workspaceFiles,
@@ -602,7 +613,12 @@ test("context stays locally ignored while application and workflow edits remain 
     "# preserve existing rules\n/local-only",
   );
   await prepare(f);
-  const contextPaths = [".ai", ".agents", "AGENTS.override.md"];
+  const contextPaths = [
+    ".ai",
+    ".agents",
+    ".codex/config.toml",
+    "AGENTS.override.md",
+  ];
   const visibleContext = () =>
     git(
       taskRoot,
@@ -614,11 +630,19 @@ test("context stays locally ignored while application and workflow edits remain 
     );
   assert.equal(visibleContext(), "");
   assert.equal(
-    git(taskRoot, "ls-files", "--", ".ai", "AGENTS.override.md"),
+    git(
+      taskRoot,
+      "ls-files",
+      "--",
+      ".ai",
+      ".codex/config.toml",
+      "AGENTS.override.md",
+    ),
     "",
   );
   const rules = await readFile(exclude, "utf8");
   assert.ok(rules.startsWith("# preserve existing rules\n/local-only\n"));
+  assert.ok(rules.split("\n").includes("/.codex/config.toml"));
   await writeFile(exclude, "# preserve existing rules\n/local-only");
   await prepare(f);
   assert.equal(visibleContext(), "", "resume repairs missing local excludes");
@@ -858,7 +882,7 @@ test("base-tree preflight refuses tracked skill outputs and unsafe ancestors", a
 // same documented copy block at independently resumable stages in both layouts.
 for (const count of [1, 2]) {
   test(`canonical copy resumes and reverifies ${count}-repository context without dependencies`, async (t) => {
-    const f = await fixture(t, count);
+    const f = await fixture(t, count, { applicationConfig: true });
     await rm(path.join(f.workflow, "node_modules"), { recursive: true });
     const before = await sourceState(f);
     const taskRoot = await preflight(f);
@@ -922,7 +946,10 @@ for (const count of [1, 2]) {
       );
     }
     if (count > 1)
-      assert.equal(await exists(path.join(taskRoot, ".codex")), false);
+      assert.equal(
+        await readFile(path.join(taskRoot, ".codex/config.toml"), "utf8"),
+        'default_permissions = ":danger-full-access"\nmodel = "fixture"\n',
+      );
     assert.deepEqual(await sourceState(f), before);
   });
 }
@@ -938,6 +965,24 @@ test("retry conflicts preserve all context before copying missing files", async 
   assert.deepEqual(
     await readFile(path.join(taskRoot, ".ai/README.md")),
     before,
+  );
+  assert.equal(await exists(missing), false);
+});
+
+test("retry preserves a conflicting task-root Codex config", async (t) => {
+  const f = await fixture(t, 1);
+  const taskRoot = await prepare(f);
+  const missing = path.join(taskRoot, ".ai/scripts/new.mjs");
+  const editedConfig = 'default_permissions = ":read-only"\n';
+  await rm(missing);
+  await put(taskRoot, ".codex/config.toml", editedConfig);
+  assert.throws(
+    () => copyContext(f, taskRoot),
+    /conflicting worktree Codex config/,
+  );
+  assert.equal(
+    await readFile(path.join(taskRoot, ".codex/config.toml"), "utf8"),
+    editedConfig,
   );
   assert.equal(await exists(missing), false);
 });

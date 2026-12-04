@@ -16,35 +16,18 @@ even when a provider plugin is installed; reject them before any allocation.
 
 ## Worktree startup
 
-Start Codex in Full Access at the prepared task root, whether it is a native
-Git worktree or a coordination directory with child worktrees. The worktree
-handoff launches the CLI there. To open an existing task root directly, run:
+Start Codex at the trusted task root. Worktree setup selects Full Access in the
+task root's `.codex/config.toml`. To open the task root directly, run:
 
 ```bash
-rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":danger-full-access"'
+rtk proxy codex -C '<task-root>'
 ```
 
-Use the client's approved Full Access setting for custom or managed sessions.
 In the execution session, verify the working directory and approval policy
-with `/status` and the sandbox with `/permissions`. Keep worktree execution
-blocked until the active turn confirms effective Full Access at the prepared
-task root, even if a Docker probe succeeds with or without command approval.
-
-If the picker shows Full Access while the active turn reports `workspace-write`,
-ask the operator to start a fresh turn in the same chat at the same task root.
-Recheck the task root and effective permissions in that turn using the client's
-status and permissions controls. When the fresh turn confirms effective Full
-Access, run the plan's required startup checks before continuing.
-
-If the fresh turn still reports `workspace-write`, keep execution blocked and
-report the selected profile, effective profile, and task root for client or
-configuration troubleshooting.
-
-If the client identifies a managed restriction on Full Access, ask the
-administrator to allow the profile for the session at the same task root.
-
-If a legacy `sandbox_mode` setting takes precedence on an unmanaged CLI, use
-`--sandbox danger-full-access` in place of the profile option for that invocation.
+with `/status` and the sandbox with `/permissions` before development. When an
+application config or client setting selects a different profile, use the
+client's approved Full Access setting. If managed policy restricts Full Access,
+ask the administrator to allow the profile for the session at the same task root.
 
 Full Access applies beyond the worktree. Limit plan-owned edits to the prepared
 checkouts and task-local records. Treat the original workspace as read-only
