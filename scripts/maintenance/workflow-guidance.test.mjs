@@ -338,8 +338,9 @@ test("successful setup emits only self-contained handoffs and failures cannot la
   );
   assert.match(
     blocks[1][2],
-    /^tmux new-session -s '<project-title> <plan-name>' -c '<task-root>' \\; split-window -t '<project-title> <plan-name>:' -h -p 67 -c '<task-root>'$/,
+    /^tmux new-session -s '<project-title> <plan-name>' -c '<task-root>' -- sh -c '.+' sh rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":danger-full-access"' \\; split-window -d -t '<project-title> <plan-name>:' -h -p 67 -c '<task-root>'$/,
   );
+  assert.ok(blocks[1][2].includes('"$@" || exec "${SHELL:-/bin/sh}"'));
   assert.match(output, /one session for multiple repositories/);
   assert.match(
     output,
@@ -356,13 +357,14 @@ test("successful setup emits only self-contained handoffs and failures cannot la
   );
 });
 
-test("worktree handoffs keep command approvals at execution startup", async () => {
+test("worktree handoffs use Full Access and retain resource preflight", async () => {
   const [setup, resources] = await Promise.all([
     read(".agents/skills/worktree-setup/SKILL.md"),
     read("instructions/shared/task-resources.md"),
   ]);
   const [handoff] = setup.match(/^\/goal .+$/m);
   assert.match(handoff, /Start Codex at <task-root>/);
+  assert.match(handoff, /verify effective Full Access/);
   assert.match(handoff, /task-resources\.md#worktree-startup/);
   assert.match(
     handoff,
@@ -383,44 +385,46 @@ test("worktree handoffs keep command approvals at execution startup", async () =
   assert.match(setup, /Omit both checks when neither is required/);
   assert.match(
     setup,
-    /existing\s+parent-backed plan that needs resources, include `check-writes`/,
+    /existing parent-backed plan that needs resources, include\s+`check-writes --full-access`/,
   );
-  assert.match(
-    setup,
-    /existing parent-backed plan that needs tracked resources,[\s\S]+launch-codex/,
-  );
+  assert.doesNotMatch(setup, /launch-codex|dangerously-bypass-approvals/);
+  assert.match(setup, /client's approved Full Access setting/);
 
   const [, startup] = resources.split("## Worktree startup\n");
-  const [ordinary, scoped] = startup.split(
+  const [worktree, parentBacked] = startup.split(
     "### Existing parent-backed plans\n",
   );
   assert.match(
-    ordinary,
-    /-C '<task-root>' -c 'default_permissions=":workspace"' --ask-for-approval on-request/,
+    worktree,
+    /rtk proxy codex --no-daemon -C '<task-root>' -c 'default_permissions=":danger-full-access"'\n/,
   );
   assert.match(
-    ordinary,
-    /Verify the effective workspace permissions and approval policy/,
+    worktree,
+    /verify the working directory and approval policy\s+with `\/status` and the sandbox with `\/permissions`/,
   );
-  assert.match(ordinary, /A nonempty `DOCKER_HOST` takes precedence/);
+  assert.match(worktree, /configured approval policy and reviewer still apply/);
+  assert.match(worktree, /Full Access applies beyond the worktree/);
+  assert.match(worktree, /A nonempty `DOCKER_HOST` takes precedence/);
   assert.match(
-    ordinary,
+    worktree,
     /rtk docker --host '<local-socket-uri>' version --format/,
   );
   assert.match(
-    ordinary,
+    worktree,
     /Compose named volumes[\s\S]+`driver_opts`[\s\S]+Resolve symlinks/,
   );
-  assert.match(ordinary, /canonical host source\s+already exists/);
-  assert.match(ordinary, /`bind\.create_host_path: false`/);
-  assert.match(ordinary, /`volume\.nocopy: true` on every attachment/);
-  assert.match(ordinary, /listen\(0, "127\.0\.0\.1"\)/);
-  assert.match(ordinary, /stop before `init` or the affected test/);
-  assert.match(ordinary, /Name\s+the blocked permission/);
-  assert.match(ordinary, /administrator[\s\S]+same task root/);
-  assert.doesNotMatch(ordinary, /launch-codex|danger-full-access/);
-  assert.match(scoped, /launch-codex/);
-  assert.match(scoped, /check-writes/);
+  assert.match(worktree, /canonical host source\s+already exists/);
+  assert.match(worktree, /`bind\.create_host_path: false`/);
+  assert.match(worktree, /`volume\.nocopy: true` on every attachment/);
+  assert.match(worktree, /listen\(0, "127\.0\.0\.1"\)/);
+  assert.match(worktree, /stop before `init` or the affected test/);
+  assert.match(worktree, /Name\s+the blocked permission/);
+  assert.match(worktree, /administrator[\s\S]+same task root/);
+  assert.match(parentBacked, /Start at the prepared task root in Full Access/);
+  assert.match(
+    parentBacked,
+    /check-writes --workspace .* --plan .* --root '<task-root>' --full-access/,
+  );
 });
 
 test("workflow cleanup inventories, scopes, confirms, and preserves branches", async () => {

@@ -13,7 +13,8 @@ import { launchCodexWorktree } from "./worktree-codex.mjs";
 const confirmationPrompt =
   "Type PROCEED_CLEAN_UP to clean up only the selected plans listed above, or CANCEL to stop.";
 const usage = `Task-owned local resources (new recorded resources only)
-  launch-codex | check-writes --workspace <original-workspace> --plan .ai/plans/<name>.md --root <prepared-worktree-root>
+  launch-codex --workspace <original-workspace> --plan .ai/plans/<name>.md --root <prepared-worktree-root>
+  check-writes --workspace <original-workspace> --plan .ai/plans/<name>.md --root <prepared-worktree-root> [--full-access]
   init --workspace <original-workspace> --plan .ai/plans/<name>.md --root <execution-root> [--project-name <label>] [--resume <execution-UUID>]
   release | reconcile                          # use TASK_RESOURCES_CONTEXT
   ios-create --device-type <identifier> --runtime <identifier>
@@ -101,7 +102,11 @@ export async function runCLI(
     return;
   }
   if (command === "launch-codex" || command === "check-writes") {
-    const flags = options(rest, ["--workspace", "--plan", "--root"]);
+    const flags = options(
+      rest,
+      ["--workspace", "--plan", "--root"],
+      command === "check-writes" ? ["--full-access"] : [],
+    );
     if (!flags.workspace || !flags.root || flags.plan?.length !== 1)
       throw new Error(
         `${command} needs workspace, one source plan and prepared worktree root`,
@@ -112,7 +117,9 @@ export async function runCLI(
       root: flags.root,
     };
     if (command === "launch-codex") return launchCodexWorktree(request);
-    await checkWorktreeResourceWrites(request);
+    await checkWorktreeResourceWrites(request, {
+      fullAccess: flags["full-access"],
+    });
     output("Worktree resource write probes passed.");
     return;
   }

@@ -85,8 +85,9 @@ $teacher
 
 Use native Execute plan, `/goal`, or a normal request to implement a saved plan.
 All follow the same execution rules; controlled work requires independent final review.
-Prepare worktrees after saving the plan and before starting its Goal; use the
-preparation result's prompt with its explicit worktree paths. Matching interrupted
+Prepare worktrees after saving the plan and before starting its Goal. Run the
+handoff's tmux launcher to open Codex in Full Access at the task root, then
+paste the execution prompt into that session. Matching interrupted
 setups can be resumed after Git and context verification. Setup finishes with
 copied `.ai/`, `.agents/`, and `AGENTS.override.md` excluded from application Git
 status through repository-local rules shared by its worktrees. Tracked files
@@ -102,13 +103,11 @@ resource, dedicated iOS simulator, or dedicated Android emulator, follow
 original workspace/source plan and exact execution root, then pass its exact
 `TASK_RESOURCES_CONTEXT` JSON to fixtures and other child commands. Worktree
 setup carries the original source identity in its handoff. New worktree tasks
-start at the task root with ordinary workspace permissions and record resources
-there. From the execution session, verify required Docker or loopback access
-and request command approval when the sandbox blocks it. Browser-only tasks
-can follow the [same startup checks](instructions/shared/task-resources.md#check-docker-and-loopback-access).
+record resources at the task root. From the execution session, verify required
+Docker or loopback access using the [startup checks](instructions/shared/task-resources.md#check-docker-and-loopback-access).
 Planning and worktree-only setup create no resource artifact. Existing
-parent-backed worktree plans that need resources still use the
-[scoped startup procedure](instructions/shared/task-resources.md#existing-parent-backed-plans).
+parent-backed worktree plans that need resources run the
+[parent-backed write check](instructions/shared/task-resources.md#existing-parent-backed-plans).
 
 Before creating any workflow resource, including ordinary tasks without plans,
 follow [Resource Naming](instructions/shared/resource-naming.md). New device
@@ -220,18 +219,18 @@ recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
 
 ### Task resource verification map
 
-| Entry/state                         | Expected result                                                                                                                               | Verification / prerequisites                                                                                                                                                                             |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Worktree startup                    | The task root is writable and the source stays read-only. Plan-required Docker or loopback checks run before provisioning or browser testing. | Verify the effective policy and applicable probes in the execution session, using command approvals when needed. Existing parent-backed plans use `launch-codex` and `check-writes`                      |
-| Main or prepared-worktree execution | First allocation initializes the plan's one authoritative manifest. Children receive exact context                                            | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`                                                                                             |
-| New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact           | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback              |
-| Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion            | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                                           |
-| Failure / retry                     | Partial cleanup retains plan/artifact; exact-ID retry tolerates absence; shared images remain with evidence                                   | `reconcile`, `release`, and a fresh inventory under [recovery guidance](instructions/shared/task-resources.md#recovery); never infer ownership from names                                                |
-| Explicit resume                     | Ownership, provider identity and current use are checked before activation; provider changes block allocation                                 | Original helper `init --resume`, manager/store/CLI tests, and available matching local providers                                                                                                         |
-| Final file phase                    | Native absence is verified while the record is readable. Selected store locks protect worktree removal                                        | `withSelectionResourceLocks`, `verifyFileCleanupUnlocked`, manager filesystem regressions, and the cleanup procedure. Retain the original preview and successful cleanup result                          |
-| Normal tracked fixture teardown     | Only bound allocations are removed after verification; refusal cannot reach raw Docker fallback                                               | `scripts/resources/disposal.test.mjs`, `fixtures.test.mjs`, `compose.test.mjs`, and the standalone native Docker harness                                                                                 |
-| Fast repository verification        | Schema, record, provider-boundary, cleanup preservation, and guidance regressions pass                                                        | `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health` and `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focused`; installed pinned dependencies |
-| Real lifecycle evidence             | Disposable Docker, iOS, and Android creation, confirmed deletion, and preservation are verified                                               | Explicit provider smoke with local Docker or the selected installed mobile runtime; mocked tests alone leave this unverified                                                                             |
+| Entry/state                         | Expected result                                                                                                                          | Verification / prerequisites                                                                                                                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worktree startup                    | The launcher starts Codex in Full Access at the task root. Run required Docker and loopback checks before provisioning or browser tests. | Check `/status`, `/permissions`, and applicable probes in the execution session. Client-managed rules apply. Existing parent-backed plans use `check-writes --full-access`.                              |
+| Main or prepared-worktree execution | First allocation initializes the plan's one authoritative manifest. Children receive exact context                                       | Original helper `init`, `--help`, and maintained `scripts/resources/store.test.mjs` and `providers.test.mjs`                                                                                             |
+| New resource naming                 | Provider-visible names contain source project/task and model or service; runtime metadata, reused names and ownership remain intact      | [Resource Naming](instructions/shared/resource-naming.md), `scripts/resources/naming.test.mjs`, provider/Compose/CLI tests, and native smoke; configured source label or workspace fallback              |
+| Selected cleanup / exclusions       | Inventory includes all selected executions; excluded resources survive; `CANCEL` changes nothing; changed preview refuses deletion       | Original helper `inventory` with repeated selected `--plan`, then skill-owned `cleanup-confirmed`; stopped agents/tests and available matching local providers                                           |
+| Failure / retry                     | Partial cleanup retains plan/artifact; exact-ID retry tolerates absence; shared images remain with evidence                              | `reconcile`, `release`, and a fresh inventory under [recovery guidance](instructions/shared/task-resources.md#recovery); never infer ownership from names                                                |
+| Explicit resume                     | Ownership, provider identity and current use are checked before activation; provider changes block allocation                            | Original helper `init --resume`, manager/store/CLI tests, and available matching local providers                                                                                                         |
+| Final file phase                    | Native absence is verified while the record is readable. Selected store locks protect worktree removal                                   | `withSelectionResourceLocks`, `verifyFileCleanupUnlocked`, manager filesystem regressions, and the cleanup procedure. Retain the original preview and successful cleanup result                          |
+| Normal tracked fixture teardown     | Only bound allocations are removed after verification; refusal cannot reach raw Docker fallback                                          | `scripts/resources/disposal.test.mjs`, `fixtures.test.mjs`, `compose.test.mjs`, and the standalone native Docker harness                                                                                 |
+| Fast repository verification        | Schema, record, provider-boundary, cleanup preservation, and guidance regressions pass                                                   | `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health` and `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focused`; installed pinned dependencies |
+| Real lifecycle evidence             | Disposable Docker, iOS, and Android creation, confirmed deletion, and preservation are verified                                          | Explicit provider smoke with local Docker or the selected installed mobile runtime; mocked tests alone leave this unverified                                                                             |
 
 All provisioning code, dependencies, and verification live in `.ai`; no application
 package or server checkout is required. CLI tests use arbitrary configuration

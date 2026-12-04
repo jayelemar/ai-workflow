@@ -6,6 +6,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -27,6 +28,7 @@ import {
   withResourceLock,
   writeManifestUnlocked,
 } from "./store.mjs";
+import { runCLI } from "./task-resources.mjs";
 
 // The changed boundary is persisted deletion authority. Disposable Git fixtures
 // exercise canonical routing, hostile files, and competing writes without any
@@ -265,6 +267,42 @@ test("first local allocation waits out a possible parent initializer without ope
   });
   const context = await initExecution({ ...f, root });
   assert.equal((await readManifest(context)).executions[0].root, root);
+});
+
+test("parent-backed write checks support Full Access and preserve scoped enforcement", async (t) => {
+  const f = await fixture(t);
+  await put(f.workspace, ".ai/AGENTS.md", "# Source instructions\n");
+  await initExecution(f);
+  const root = await prepareLocalWorktree(f);
+  const plan = path.join(f.workspace, f.plan);
+  const manifest = artifact(f);
+  const originalPlan = await readFile(plan, "utf8");
+  const originalManifest = await readFile(manifest, "utf8");
+  const args = [
+    "check-writes",
+    "--workspace",
+    f.workspace,
+    "--plan",
+    f.plan,
+    "--root",
+    root,
+  ];
+  const output = [];
+  const capture = { output: (line) => output.push(line) };
+
+  await assert.rejects(
+    runCLI(args, capture),
+    /Source workflow instructions must be read-only/,
+  );
+  await runCLI([...args, "--full-access"], capture);
+  assert.deepEqual(output, ["Worktree resource write probes passed."]);
+  assert.equal(await readFile(plan, "utf8"), originalPlan);
+  assert.equal(await readFile(manifest, "utf8"), originalManifest);
+  assert.deepEqual(await readdir(path.dirname(manifest)), ["resources.json"]);
+  await assert.rejects(
+    lstat(path.join(f.workspace, ".ai/tmp/task-resources.lock")),
+    { code: "ENOENT" },
+  );
 });
 
 test("main and native worktree executions share only the source manifest and resume exact identities", async (t) => {
