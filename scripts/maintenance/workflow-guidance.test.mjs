@@ -522,22 +522,23 @@ test("workflow cleanup treats contained symlinks as leaves and rejects linked bo
   );
 });
 
-test("session prune inventories old transcripts and requires exact confirmation", async () => {
+test("session cleanup inventories old transcripts and requires exact confirmation", async () => {
   const [procedure, skill] = await Promise.all([
-    read(".agents/skills/session-prune/references/cleanup-procedure.md"),
-    read(".agents/skills/session-prune/SKILL.md"),
+    read(".agents/skills/cleanup-sessions/references/cleanup-procedure.md"),
+    read(".agents/skills/cleanup-sessions/SKILL.md"),
   ]);
 
   assert.match(skill, /Read and follow the complete \[cleanup procedure\]/);
   for (const expectation of [
-    /only local Codex session transcript files older than seven\s+days/,
+    /only local Codex session transcript files older than the\s+user-selected number of days/,
     /every discovered profile/,
-    /does not remove indexes, databases,\s+configuration, credentials, caches, logs, plugins, skills, recent transcripts/,
+    /does not\s+remove indexes, databases, configuration, credentials, caches, logs, plugins,\s+skills, recent transcripts/,
     /Never print transcript paths, thread\/session identifiers, content/,
     /accepts no profile or home-directory override/,
     /excludes any open\s+transcript proven by local process evidence/,
-    /Type CLEAN_CODEX_SESSIONS_OLDER_THAN_7_DAYS to prepare permanent deletion/,
-    /Accept only exact uppercase `CLEAN_CODEX_SESSIONS_OLDER_THAN_7_DAYS` or\s+exact uppercase `CANCEL`/,
+    /Wait for a valid answer\s+before\s+running the helper\. There is no default\./,
+    /Type CLEAN_CODEX_SESSIONS_OLDER_THAN_<days>_DAYS to prepare permanent deletion/,
+    /Accept only the exact rendered scope command or\s+exact uppercase `CANCEL`/,
     /Type PROCEED_CLEAN_CODEX_SESSIONS to permanently delete only the listed old sessions, or CANCEL to stop\./,
     /Accept only exact uppercase `PROCEED_CLEAN_CODEX_SESSIONS` or exact uppercase\s+`CANCEL`/,
     /same preview value/,
@@ -593,7 +594,7 @@ test("canonical skills declare matching metadata and enable normal matching", as
     "pull-request",
     "show-summary",
     "cleanup-worktree",
-    "session-prune",
+    "cleanup-sessions",
     "setup-local-codex",
     "manual-qa-checklist",
     "brainstorm",

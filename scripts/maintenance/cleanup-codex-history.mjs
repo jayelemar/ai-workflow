@@ -7,11 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const RETENTION_DAYS = 7;
-export const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
-export const SCOPE_CONFIRMATION = "CLEAN_CODEX_SESSIONS_OLDER_THAN_7_DAYS";
 export const FINAL_CONFIRMATION = "PROCEED_CLEAN_CODEX_SESSIONS";
+export const scopeConfirmation = (retentionDays) =>
+  `CLEAN_CODEX_SESSIONS_OLDER_THAN_${retentionDays}_DAYS`;
 
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
 const isProfileName = (name) => name === ".codex" || name.startsWith(".codex-");
 const nanosecondsPerMillisecond = 1000000n;
 const secureUnlinkScript = fileURLToPath(
@@ -52,8 +52,8 @@ const sizeOf = (stats) => Number(stats.size);
 const modifiedAt = (stats) => Number(stats.mtimeNs / nanosecondsPerMillisecond);
 const cutoffAt = (cutoffMs) =>
   BigInt(Math.trunc(cutoffMs)) * nanosecondsPerMillisecond;
-const cutoffIsValid = (cutoffMs, now = Date.now()) =>
-  Number.isFinite(cutoffMs) && cutoffMs >= 0 && cutoffMs <= now - RETENTION_MS;
+const retentionIsValid = (retentionDays) =>
+  Number.isSafeInteger(retentionDays) && retentionDays > 0;
 
 const runLsof = () =>
   new Promise((resolve) => {
@@ -213,11 +213,12 @@ const collectSessionTree = async ({
   return { candidates, sessionDirectoryCount, summary };
 };
 
-const previewHash = ({ cutoffMs, candidates }) =>
+const previewHash = ({ cutoffMs, retentionDays, candidates }) =>
   createHash("sha256")
     .update(
       JSON.stringify({
         cutoffMs,
+        retentionDays,
         candidates: candidates
           .map((candidate) => ({
             fingerprint: candidate.fingerprint,
@@ -242,14 +243,30 @@ const validateHomeDirectory = async (homeDirectory) => {
 };
 
 export async function createInventory({
-  cutoffMs = Date.now() - RETENTION_MS,
+  cutoffMs: requestedCutoffMs,
   homeDirectory,
   openPathsProvider = readOpenPaths,
+  retentionDays,
 } = {}) {
-  if (!cutoffIsValid(cutoffMs)) {
+  const latestCutoffMs = retentionIsValid(retentionDays)
+    ? Date.now() - retentionDays * millisecondsPerDay
+    : null;
+  const cutoffMs =
+    requestedCutoffMs === undefined ? latestCutoffMs : requestedCutoffMs;
+  if (
+    latestCutoffMs === null ||
+    !Number.isSafeInteger(cutoffMs) ||
+    cutoffMs < 0 ||
+    cutoffMs > latestCutoffMs
+  ) {
     return {
-      blockers: [{ profile: null, reason: "cutoff could not be verified" }],
-      cutoffMs,
+      blockers: [
+        {
+          profile: null,
+          reason: "retention period or cutoff could not be verified",
+        },
+      ],
+      cutoffMs: requestedCutoffMs ?? null,
       preview: null,
       profiles: [],
       status: "blocked",
@@ -364,8 +381,9 @@ export async function createInventory({
   return {
     blockers,
     cutoffMs,
-    preview: previewHash({ cutoffMs, candidates }),
+    preview: previewHash({ cutoffMs, retentionDays, candidates }),
     profiles,
+    retentionDays,
     retainedSessionDirectories,
     status: "ready",
     candidates,
@@ -377,7 +395,7 @@ const publicInventory = (inventory) => ({
   cutoffMs: inventory.cutoffMs,
   preview: inventory.preview,
   profiles: inventory.profiles,
-  retentionDays: RETENTION_DAYS,
+  retentionDays: inventory.retentionDays,
   status: inventory.status,
 });
 
@@ -415,15 +433,22 @@ export async function cleanupConfirmed({
   homeDirectory,
   openPathsProvider = readOpenPaths,
   preview,
+  retentionDays,
   scope,
 } = {}) {
-  if (scope !== SCOPE_CONFIRMATION || confirmation !== FINAL_CONFIRMATION) {
+  if (
+    !retentionIsValid(retentionDays) ||
+    !Number.isSafeInteger(cutoffMs) ||
+    scope !== scopeConfirmation(retentionDays) ||
+    confirmation !== FINAL_CONFIRMATION
+  ) {
     return { status: "cancelled" };
   }
   const inventory = await createInventory({
     cutoffMs,
     homeDirectory,
     openPathsProvider,
+    retentionDays,
   });
   if (inventory.status !== "ready") {
     return { inventory: publicInventory(inventory), status: "blocked" };
@@ -495,9 +520,12 @@ const requiredOption = (options, name) => {
   return value;
 };
 
-const parseCutoff = (options) => {
-  const value = Number(requiredOption(options, "--cutoff-ms"));
-  if (!cutoffIsValid(value)) throw new Error("invalid cutoff");
+const parseIntegerOption = (options, name) => {
+  const raw = requiredOption(options, name);
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value)) {
+    throw new Error("invalid arguments");
+  }
   return value;
 };
 
@@ -511,12 +539,13 @@ const run = async () => {
   try {
     const { command, options } = parseArguments(process.argv.slice(2));
     if (command === "inventory") {
-      requireOnlyOptions(options, ["--cutoff-ms"]);
+      requireOnlyOptions(options, ["--retention-days", "--cutoff-ms"]);
       const inventory = await createInventory({
         cutoffMs:
           options["--cutoff-ms"] === undefined
             ? undefined
-            : parseCutoff(options),
+            : parseIntegerOption(options, "--cutoff-ms"),
+        retentionDays: parseIntegerOption(options, "--retention-days"),
       });
       process.stdout.write(`${JSON.stringify(publicInventory(inventory))}\n`);
       process.exitCode = inventory.status === "ready" ? 0 : 1;
@@ -527,12 +556,14 @@ const run = async () => {
         "--confirmation",
         "--cutoff-ms",
         "--preview",
+        "--retention-days",
         "--scope",
       ]);
       const result = await cleanupConfirmed({
         confirmation: requiredOption(options, "--confirmation"),
-        cutoffMs: parseCutoff(options),
+        cutoffMs: parseIntegerOption(options, "--cutoff-ms"),
         preview: requiredOption(options, "--preview"),
+        retentionDays: parseIntegerOption(options, "--retention-days"),
         scope: requiredOption(options, "--scope"),
       });
       process.stdout.write(`${JSON.stringify(result)}\n`);
@@ -541,7 +572,7 @@ const run = async () => {
     }
     throw new Error("unknown command");
   } catch {
-    process.stderr.write("session-prune helper rejected the request\n");
+    process.stderr.write("cleanup-sessions helper rejected the request\n");
     process.exitCode = 1;
   }
 };

@@ -17,18 +17,32 @@ import { fileURLToPath } from "node:url";
 
 import {
   FINAL_CONFIRMATION,
-  RETENTION_MS,
-  SCOPE_CONFIRMATION,
   cleanupConfirmed,
   createInventory,
+  scopeConfirmation,
 } from "./cleanup-codex-history.mjs";
 
 const now = Date.UTC(2026, 10, 20, 12, 0, 0);
-const cutoffMs = now - RETENTION_MS;
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
+const retentionDays = 3;
+const retentionMs = retentionDays * millisecondsPerDay;
+const cutoffMs = now - retentionMs;
 const helperPath = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "cleanup-codex-history.mjs",
 );
+const forbidLiveHome = `data:text/javascript,${encodeURIComponent(`
+  import os from "node:os";
+  os.userInfo = () => process.exit(99);
+`)}`;
+const runHelper = (args) =>
+  spawnSync(
+    process.execPath,
+    ["--import", forbidLiveHome, helperPath, ...args],
+    {
+      encoding: "utf8",
+    },
+  );
 
 const makeFixture = async () => {
   const homeDirectory = await realpath(
@@ -38,7 +52,7 @@ const makeFixture = async () => {
 };
 
 const writeSession = async ({
-  ageMs = RETENTION_MS + 1,
+  ageMs = retentionMs + 1,
   homeDirectory,
   name = "thread.jsonl",
   profile = ".codex",
@@ -61,24 +75,24 @@ const writeSession = async ({
 
 const openPaths = () => new Set();
 
-test("inventory includes every real profile and applies the seven-day cutoff", async () => {
+test("inventory includes every real profile and uses the requested cutoff", async () => {
   const fixture = await makeFixture();
   const oldSession = await writeSession({
     homeDirectory: fixture.homeDirectory,
   });
   await writeSession({
-    ageMs: RETENTION_MS,
+    ageMs: retentionMs,
     homeDirectory: fixture.homeDirectory,
     name: "cutoff.jsonl",
   });
   await writeSession({
-    ageMs: RETENTION_MS - 1,
+    ageMs: retentionMs - 1,
     homeDirectory: fixture.homeDirectory,
     name: "recent.jsonl",
     profile: ".codex-work",
   });
   await writeSession({
-    ageMs: RETENTION_MS - 1,
+    ageMs: retentionMs - 1,
     homeDirectory: fixture.homeDirectory,
     name: "custom-name.jsonl",
     profile: ".codex-paired profile",
@@ -89,6 +103,7 @@ test("inventory includes every real profile and applies the seven-day cutoff", a
 
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
   });
@@ -136,6 +151,7 @@ test("inventory blocks profile and session symlinks without following them", asy
 
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
   });
@@ -160,6 +176,7 @@ test("inventory excludes open old sessions", async () => {
   });
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: async () => new Set([activeSession]),
   });
@@ -175,6 +192,7 @@ test("inventory fails closed when open sessions cannot be inspected", async () =
 
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: async () => {
       throw new Error("unavailable");
@@ -193,6 +211,7 @@ test("cleanup requires both exact confirmations and leaves sessions unchanged ot
   });
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
   });
@@ -200,10 +219,11 @@ test("cleanup requires both exact confirmations and leaves sessions unchanged ot
   const result = await cleanupConfirmed({
     confirmation: "PROCEED",
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.deepEqual(result, { status: "cancelled" });
@@ -217,6 +237,7 @@ test("cleanup rejects a stale preview before deleting any session", async () => 
   });
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
   });
@@ -228,10 +249,11 @@ test("cleanup rejects a stale preview before deleting any session", async () => 
   const result = await cleanupConfirmed({
     confirmation: FINAL_CONFIRMATION,
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -250,6 +272,7 @@ test("cleanup refuses a session opened after the preview", async () => {
   };
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: dynamicOpenPaths,
   });
@@ -257,10 +280,11 @@ test("cleanup refuses a session opened after the preview", async () => {
   const result = await cleanupConfirmed({
     confirmation: FINAL_CONFIRMATION,
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: dynamicOpenPaths,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -294,6 +318,7 @@ test("cleanup refuses a replaced session tree without following its symlink", as
   };
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: replaceSessionTree,
   });
@@ -301,10 +326,11 @@ test("cleanup refuses a replaced session tree without following its symlink", as
   const result = await cleanupConfirmed({
     confirmation: FINAL_CONFIRMATION,
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: replaceSessionTree,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -341,6 +367,7 @@ test("cleanup refuses a replaced profile without following its symlink", async (
   };
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: replaceProfile,
   });
@@ -348,10 +375,11 @@ test("cleanup refuses a replaced profile without following its symlink", async (
   const result = await cleanupConfirmed({
     confirmation: FINAL_CONFIRMATION,
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: replaceProfile,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -389,6 +417,7 @@ test("cleanup reports partial deletion when a later session becomes active", asy
   };
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: dynamicOpenPaths,
   });
@@ -396,10 +425,11 @@ test("cleanup reports partial deletion when a later session becomes active", asy
   const result = await cleanupConfirmed({
     confirmation: FINAL_CONFIRMATION,
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: dynamicOpenPaths,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "partial");
@@ -415,7 +445,7 @@ test("cleanup removes only eligible sessions and retains session directories", a
     profile: ".codex-old",
   });
   const recentSession = await writeSession({
-    ageMs: RETENTION_MS - 1,
+    ageMs: retentionMs - 1,
     homeDirectory: fixture.homeDirectory,
     name: "recent.jsonl",
   });
@@ -427,6 +457,7 @@ test("cleanup removes only eligible sessions and retains session directories", a
   await writeFile(database, "index");
   const inventory = await createInventory({
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
   });
@@ -434,10 +465,11 @@ test("cleanup removes only eligible sessions and retains session directories", a
   const result = await cleanupConfirmed({
     confirmation: FINAL_CONFIRMATION,
     cutoffMs,
+    retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
     preview: inventory.preview,
-    scope: SCOPE_CONFIRMATION,
+    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "removed");
@@ -450,27 +482,116 @@ test("cleanup removes only eligible sessions and retains session directories", a
 
 test("the CLI rejects a caller-supplied home directory", async () => {
   const fixture = await makeFixture();
-  const result = spawnSync(
-    process.execPath,
-    [helperPath, "inventory", "--home", fixture.homeDirectory],
-    { encoding: "utf8" },
-  );
+  const result = runHelper(["inventory", "--home", fixture.homeDirectory]);
 
-  assert.notEqual(result.status, 0);
+  assert.equal(result.status, 1);
   assert.equal(result.stdout, "");
-  assert.match(result.stderr, /session-prune helper rejected the request/);
+  assert.match(result.stderr, /cleanup-sessions helper rejected the request/);
 });
 
-test("the CLI rejects a cutoff that could include recent sessions", () => {
-  const result = spawnSync(
-    process.execPath,
-    [helperPath, "inventory", "--cutoff-ms", String(Date.now())],
-    { encoding: "utf8" },
-  );
+test("inventory derives the cutoff from the selected days and reuses it", async () => {
+  const fixture = await makeFixture();
+  const options = {
+    homeDirectory: fixture.homeDirectory,
+    openPathsProvider: openPaths,
+    retentionDays,
+  };
+  const before = Date.now();
+  const inventory = await createInventory(options);
 
-  assert.notEqual(result.status, 0);
-  assert.equal(result.stdout, "");
-  assert.match(result.stderr, /session-prune helper rejected the request/);
+  assert.equal(inventory.status, "ready");
+  assert.equal(inventory.retentionDays, retentionDays);
+  assert.ok(inventory.cutoffMs >= before - retentionMs);
+  assert.ok(inventory.cutoffMs <= Date.now() - retentionMs);
+  const refreshed = await createInventory({
+    ...options,
+    cutoffMs: inventory.cutoffMs,
+  });
+  assert.equal(refreshed.preview, inventory.preview);
+});
+
+test("cleanup requires the preview and scope for the selected days and cutoff", async () => {
+  const fixture = await makeFixture();
+  const oldSession = await writeSession({
+    homeDirectory: fixture.homeDirectory,
+  });
+  const options = {
+    cutoffMs,
+    homeDirectory: fixture.homeDirectory,
+    openPathsProvider: openPaths,
+    retentionDays,
+  };
+  const inventory = await createInventory(options);
+  const confirmed = {
+    ...options,
+    confirmation: FINAL_CONFIRMATION,
+    preview: inventory.preview,
+    scope: scopeConfirmation(retentionDays),
+  };
+  const differentDays = retentionDays - 1;
+
+  const mismatchedScope = await cleanupConfirmed({
+    ...confirmed,
+    retentionDays: differentDays,
+  });
+  assert.equal(mismatchedScope.status, "cancelled");
+  const mismatchedPreview = await cleanupConfirmed({
+    ...confirmed,
+    retentionDays: differentDays,
+    scope: scopeConfirmation(differentDays),
+  });
+  assert.equal(mismatchedPreview.status, "stale-preview");
+  const changedCutoff = await cleanupConfirmed({
+    ...confirmed,
+    cutoffMs: cutoffMs + 1,
+  });
+  assert.equal(changedCutoff.status, "stale-preview");
+  assert.equal(await readFile(oldSession, "utf8"), "session");
+});
+
+test("the CLI requires a positive whole number of retention days", () => {
+  for (const args of [
+    [],
+    ["--retention-days", "0"],
+    ["--retention-days", "-1"],
+    ["--retention-days", "1.5"],
+    ["--retention-days", "99999999999999999"],
+  ]) {
+    const result = runHelper(["inventory", ...args]);
+
+    assert.equal(result.status, 1, JSON.stringify(args));
+    if (result.stdout) {
+      const inventory = JSON.parse(result.stdout);
+      assert.equal(inventory.status, "blocked");
+      assert.equal(
+        inventory.blockers[0].reason,
+        "retention period or cutoff could not be verified",
+      );
+    } else {
+      assert.match(
+        result.stderr,
+        /cleanup-sessions helper rejected the request/,
+      );
+    }
+  }
+});
+
+test("the CLI rejects a cutoff newer than the selected retention period", () => {
+  const result = runHelper([
+    "inventory",
+    "--retention-days",
+    String(retentionDays),
+    "--cutoff-ms",
+    String(Date.now()),
+  ]);
+
+  assert.equal(result.status, 1);
+  const inventory = JSON.parse(result.stdout);
+  assert.equal(inventory.status, "blocked");
+  assert.equal(
+    inventory.blockers[0].reason,
+    "retention period or cutoff could not be verified",
+  );
 });
 
 test("the default home ignores a forged HOME environment variable", () => {

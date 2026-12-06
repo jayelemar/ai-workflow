@@ -76,7 +76,7 @@ $setup-local-codex
 
 $cleanup-worktree
 
-$session-prune
+$cleanup-sessions
 
 $manual-qa-checklist
 
@@ -143,16 +143,17 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Show Summary](.agents/skills/show-summary/SKILL.md)               | Show a short, nontechnical summary in chat                   |
 | [Setup Local Codex](.agents/skills/setup-local-codex/SKILL.md)     | Bootstrap instructions and install project-local Codex setup |
 | [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md)       | Inventory and clean bulk-selected plans after confirmation   |
-| [Session Prune](.agents/skills/session-prune/SKILL.md)             | Permanently clean Codex sessions older than seven days       |
+| [Cleanup Sessions](.agents/skills/cleanup-sessions/SKILL.md)       | Permanently clean Codex sessions past a chosen age           |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
 | [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task while the user writes product code     |
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local
 setup requires a setup request; selected cleanup requires its complete inventory
-and exact confirmation. `$session-prune` inventories every local Codex profile,
-excludes live sessions, and requires two exact confirmations before permanently
-deleting only session transcripts older than seven days. Read-only skill discovery, instruction management, and
-returning worktree docs remain [independent prompts](prompts/README.md).
+and exact confirmation. `$cleanup-sessions` asks how many days of Codex sessions
+to keep, inventories every local Codex profile, and excludes live sessions. It
+requires two exact confirmations before permanently deleting transcripts older
+than the selected number of days. Read-only skill discovery, instruction
+management, and returning worktree docs remain [independent prompts](prompts/README.md).
 
 [Return Worktree Docs](prompts/return-worktree-docs.md) reviews task-owned
 documentation and instruction changes for return to the original workspace.

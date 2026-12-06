@@ -27,7 +27,7 @@ const SKILL_NAMES = [
   "pull-request",
   "show-summary",
   "cleanup-worktree",
-  "session-prune",
+  "cleanup-sessions",
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",
@@ -42,6 +42,7 @@ const LEGACY_SKILL_NAMES = [
   "show-qa-checklist",
   "show-plan-progress",
   "worktree-cleanup",
+  "session-prune",
 ];
 const LEGACY_SKILL_PATHS = LEGACY_SKILL_NAMES.map(
   (name) => `.agents/skills/${name}`,
