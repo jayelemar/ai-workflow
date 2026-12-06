@@ -1,4 +1,0 @@
-interface:
-  display_name: "Session Prune"
-  short_description: "Clean Codex sessions older than seven days"
-  default_prompt: "Use $session-prune to inventory old Codex sessions before cleanup."
