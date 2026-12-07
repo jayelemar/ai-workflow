@@ -522,7 +522,7 @@ test("workflow cleanup treats contained symlinks as leaves and rejects linked bo
   );
 });
 
-test("session cleanup inventories old transcripts and requires exact confirmation", async () => {
+test("session cleanup asks once per eligible preview and requires fresh approval for changes", async () => {
   const [procedure, skill] = await Promise.all([
     read(".agents/skills/cleanup-sessions/references/cleanup-procedure.md"),
     read(".agents/skills/cleanup-sessions/SKILL.md"),
@@ -537,17 +537,29 @@ test("session cleanup inventories old transcripts and requires exact confirmatio
     /accepts no profile or home-directory override/,
     /excludes any open\s+transcript proven by local process evidence/,
     /Wait for a valid answer\s+before\s+running the helper\. There is no default\./,
-    /Type CLEAN_CODEX_SESSIONS_OLDER_THAN_<days>_DAYS to prepare permanent deletion/,
-    /Accept only the exact rendered scope command or\s+exact uppercase `CANCEL`/,
-    /Type PROCEED_CLEAN_CODEX_SESSIONS to permanently delete only the listed old sessions, or CANCEL to stop\./,
-    /Accept only exact uppercase `PROCEED_CLEAN_CODEX_SESSIONS` or exact uppercase\s+`CANCEL`/,
-    /same preview value/,
+    /Show the summary and confirmation prompt together once per eligible preview/,
+    /Accept only the exact rendered deletion command or exact uppercase\s+`CANCEL`/,
+    /wait for a new exact reply to that summary/,
+    /without repeating the summary or prompt/,
+    /only if the refreshed inventory is `ready`,\s+contains eligible files, and its preview differs from the approved preview\s+passed to `cleanup-confirmed`/,
     /descriptor-anchored\s+file removal/,
     /A `partial` result means some transcript files were permanently deleted/,
     /deletion was permanent and incomplete/,
     /never removes a profile or the\s+`sessions\/` root/,
   ])
     assert.match(procedure, expectation);
+  assert.equal(
+    [
+      ...procedure.matchAll(
+        /Type DELETE_CODEX_SESSIONS_OLDER_THAN_<days>_DAYS to permanently delete the listed old sessions, or CANCEL to stop\./g,
+      ),
+    ].length,
+    1,
+  );
+  assert.doesNotMatch(
+    procedure,
+    /CLEAN_CODEX_SESSIONS_OLDER_THAN|PROCEED_CLEAN_CODEX_SESSIONS|--scope/,
+  );
 });
 
 test("role guidance has one canonical owner with supported runtime settings", async () => {

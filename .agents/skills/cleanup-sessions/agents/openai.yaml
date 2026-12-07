@@ -1,4 +1,4 @@
 interface:
   display_name: "Cleanup Sessions"
   short_description: "Clean Codex sessions using a retention period you choose"
-  default_prompt: "Use $cleanup-sessions to ask how many days of Codex sessions to keep and inventory older transcripts."
+  default_prompt: "Use $cleanup-sessions to inventory older transcripts using my retention period, asking how many days to keep only if I haven't specified it."
