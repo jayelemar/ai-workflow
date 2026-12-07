@@ -35,10 +35,8 @@ On `START`, prepare the recommended task:
   Report the command, observable result, and whether a pre-implementation
   failure is expected. Do not run a dedicated accessibility check without its
   separately required approval.
-- Give one small learner step: explain why it matters, name the exact product
-  file and location, provide a bounded code snippet, state the learner's
-  product-code action, and name the expected behavior. Do not apply that
-  snippet or edit the learner's product files.
+- Give one small learner step using [Present Code Edits](#present-code-edits).
+  Do not apply the snippet or edit the learner's product files.
 
 After the learner replies with exact uppercase `DONE`:
 
@@ -59,43 +57,50 @@ learner's edited diff as the source of truth and review it on the next `DONE`.
 
 ## Present Code Edits
 
-Use this format for initial steps, follow-up steps, and corrections:
+Use this format for initial steps, follow-up steps, and corrections, including
+revisions that show code after `MISSING:` or `CHANGE:`.
 
+- Before showing code, briefly explain what the current code does or lacks,
+  why the edit is needed, and what behavior to expect. Give a concrete input
+  and result when they clarify the change.
 - Put the exact file path immediately above one standalone, language-tagged
-  code fence per file. Keep the fence outside numbered and bulleted lists.
-- Beside the file path, tell the learner exactly what to add or replace. Show
-  each edit in full. Under an `Added imports` comment, show only the imports
-  needed for the edit that the file does not already have. Say when to merge a
-  symbol into an existing import.
+  code fence per file. Keep the fence outside numbered and bulleted lists. Near
+  the path, name where the edit goes and what the learner should do.
 - Use real code as the placement anchor. When that code is an existing
-  function, show its signature and one indented placeholder comment such as
-  `# [current function body]`.
-- Put a short comment immediately above the changed code that states what the
-  edit does. Use the target language's comment syntax and tell the learner
-  which code to copy.
+  function, show its signature with the relevant lines. Use an indented
+  placeholder comment such as `# [current function body]` for omitted context.
+- Show each edit in full. For a replacement, put `replace this:` above the
+  exact existing lines, shown commented out. Then put `with this:` above the
+  active replacement code in the same block. For a deletion, put `remove this:`
+  above the exact existing lines, shown commented out.
+- For additions, put a short comment above the active code that says what it
+  does. Under an `Added imports` comment, show only new import statements the
+  edit needs. When merging a symbol into an existing import, show the old and
+  new import using the replacement format.
+- Use the target language's comment syntax. Tell the learner to delete the
+  original lines shown under `replace this:` or `remove this:` and copy only
+  the active code marked for addition or replacement.
 - For a new file, say to create it and show the complete code for this step.
 
-**`app/api/health.py`** — Add `Request` to the existing FastAPI import and
-add the other two imports at the top. Replace `probe_readiness()` below
-`liveness()`.
+The current title check accepts titles made entirely of spaces. Checking
+`title.strip()` rejects `"   "` and still accepts `"Invoice"`. Removing the
+debug print keeps validation from printing the submitted title.
+
+**`app/documents/validation.py`** — In `validate_title()`, delete the debug
+print and replace the title check with the active `if` block below.
 
 ```python
-# Added imports
-from fastapi import Request
-from sqlalchemy import Engine
-from app.database.health import database_is_ready
+def validate_title(title: str) -> None:
+    # remove this:
+    # print(title)
 
+    # replace this:
+    # if not title:
+    #     raise ValueError("Title is required")
 
-def liveness() -> dict[str, str]:
-    # [current function body]
-
-
-# Check PostgreSQL readiness.
-def probe_readiness(request: Request) -> bool:
-    engine: Engine | None = request.app.state.database_engine
-    if engine is None:
-        return True
-    return database_is_ready(engine)
+    # with this:
+    if not title.strip():
+        raise ValueError("Title is required")
 ```
 
 ## Boundaries
