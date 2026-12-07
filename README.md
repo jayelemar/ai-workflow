@@ -6,23 +6,34 @@ and execution skills, independent utilities, and self-contained health checks.
 
 ## Setup
 
-To connect this workspace to the shared Codex instructions and skills,
-use [$setup-local-codex](.agents/skills/setup-local-codex/SKILL.md).
-Before skill links exist, ask Codex to read and follow
-`.ai/.agents/skills/setup-local-codex/SKILL.md` directly.
-If local instructions are missing, that skill bootstraps them with one creation
-approval, then continues setup in the same session.
+1. From your original project root (Git or unversioned), clone the workflow as
+   `.ai/`.
 
-For manual setup, run from the containing project root (Git or unversioned):
+   ```bash
+   rtk git clone git@github.com:jayelemar/ai-workflow.git .ai
+   ```
+
+2. Open Codex in that project root and ask it to read and follow
+   `.ai/.agents/skills/setup-local-codex/SKILL.md` directly. If local instructions
+   are missing, the skill bootstraps them with one creation approval and continues
+   setup in the same session. Read the [Codex setup guide](docs/codex-setup.md)
+   before setup for requirements and conflict recovery.
+3. Confirm the root has `AGENTS.override.md`, `.agents/skills/`, and
+   `.codex/config.toml`. Setup preserves an existing root `AGENTS.md`. Restart
+   Codex from the trusted project root and verify instruction routing and skill
+   discovery. [Verify Setup](docs/codex-setup.md#verify-setup)
+4. When a saved plan needs an isolated task workspace, run
+   [$worktree-setup](.agents/skills/worktree-setup/SKILL.md) from the original
+   project root.
+
+After skill discovery is available, invoke
+[$setup-local-codex](.agents/skills/setup-local-codex/SKILL.md) by name for root
+setup or repair. To install manually after bootstrapping the local instructions,
+run the command below from the same project root.
 
 ```bash
 rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:codex
 ```
-
-Restart Codex from the trusted project root afterward. The utility preserves
-root guidance and installs project-local routing, skill links, and configuration.
-Read [Codex Setup](docs/codex-setup.md) before running setup for requirements,
-installed files, conflict recovery, and verification.
 
 ## Workflow
 
