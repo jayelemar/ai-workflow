@@ -1,20 +1,32 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
-import {
-  access,
-  lstat,
-  readdir,
-  readFile,
-  readlink,
-  realpath,
-  stat,
-} from "node:fs/promises";
+import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
-import { parsers as markdownParsers } from "prettier/plugins/markdown";
+import {
+  CANONICAL_INSTRUCTION_ROOTS,
+  LOCAL_ONLY_ROOTS,
+  REFERENCE_ROOTS,
+  collectFiles,
+  collectFromRoots,
+  isContainedFile,
+  isLocalInstructionPath,
+  isReferenceDocument,
+  listTrackedPaths,
+  literalReferences,
+  markdownReferences,
+  pathExists,
+  pathIsFile,
+  readInstructionRoutes,
+  validateParentIndex,
+} from "./verification-context.mjs";
+
+export {
+  localInstructionContext,
+  validateParentIndex,
+} from "./verification-context.mjs";
 
 export const workflowRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -34,14 +46,6 @@ const BOOTSTRAP_SOURCE_PATHS = [
   "pnpm-workspace.yaml",
 ];
 
-const CANONICAL_INSTRUCTION_ROOTS = [
-  "instructions/shared",
-  "instructions/mobile",
-  "instructions/desktop",
-  "instructions/web",
-  "instructions/server",
-];
-
 const CANONICAL_SOURCE_ROOTS = [
   ".agents/skills",
   ".github",
@@ -49,15 +53,6 @@ const CANONICAL_SOURCE_ROOTS = [
   ...CANONICAL_INSTRUCTION_ROOTS,
   "prompts",
   "scripts",
-];
-
-const LOCAL_ONLY_ROOTS = [
-  "artifacts",
-  "logs",
-  "plans",
-  "specs",
-  "state",
-  "tmp",
 ];
 
 const LOCAL_IGNORE_PROBES = [
@@ -85,57 +80,6 @@ const FORMAT_ROOTS = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
 ];
-
-const REFERENCE_ROOTS = [
-  ".agents",
-  "AGENTS.md",
-  "README.md",
-  "docs",
-  "instructions",
-  "prompts",
-];
-
-const pathExists = async (targetPath) => {
-  try {
-    await access(targetPath, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const pathIsDirectory = async (targetPath) => {
-  try {
-    return (await stat(targetPath)).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-const pathIsFile = async (targetPath) => {
-  try {
-    return (await stat(targetPath)).isFile();
-  } catch {
-    return false;
-  }
-};
-
-const isContainedFile = async (directory, target) => {
-  try {
-    const base = await realpath(directory);
-    const resolved = await realpath(target);
-    const relative = path.relative(base, resolved);
-    return (
-      relative !== "" &&
-      !relative.startsWith(`..${path.sep}`) &&
-      relative !== ".." &&
-      !path.isAbsolute(relative) &&
-      (await pathIsFile(resolved))
-    );
-  } catch {
-    return false;
-  }
-};
 
 const validateConfiguration = async ({ root, stderr }) => {
   const target = path.join(root, ".codex/config.toml");
@@ -168,35 +112,6 @@ const validateConfiguration = async ({ root, stderr }) => {
     return false;
   }
   return true;
-};
-
-const collectFiles = async (root, targetPath, predicate) => {
-  const absolutePath = path.join(root, targetPath);
-  if (!(await pathExists(absolutePath))) return [];
-  if (!(await pathIsDirectory(absolutePath))) {
-    return predicate(targetPath) ? [targetPath] : [];
-  }
-
-  const collected = [];
-  for (const entry of await readdir(absolutePath, { withFileTypes: true })) {
-    if ([".git", "node_modules"].includes(entry.name)) {
-      continue;
-    }
-    const relativePath = path.posix.join(targetPath, entry.name);
-    if (entry.isDirectory()) {
-      collected.push(...(await collectFiles(root, relativePath, predicate)));
-    } else if (predicate(relativePath)) {
-      collected.push(relativePath);
-    }
-  }
-  return collected;
-};
-
-const collectFromRoots = async (root, roots, predicate) => {
-  const files = await Promise.all(
-    roots.map((sourceRoot) => collectFiles(root, sourceRoot, predicate)),
-  );
-  return [...new Set(files.flat())].sort();
 };
 
 const runCommand = (command) =>
@@ -256,18 +171,6 @@ const gitCheck = async ({
   if (result.stdout?.trim()) stderr(result.stdout.trim());
   if (result.stderr?.trim()) stderr(result.stderr.trim());
   return false;
-};
-
-const listTrackedPaths = async ({ commandExecutor, cwd, pathspecs }) => {
-  const result = await commandExecutor({
-    command: "git",
-    args: ["ls-files", "-z", "--", ...pathspecs],
-    cwd,
-  });
-  return {
-    ...result,
-    paths: result.stdout.split("\0").filter(Boolean).sort(),
-  };
 };
 
 const validateNestedRepository = async ({ commandExecutor, root, stderr }) => {
@@ -362,12 +265,6 @@ const validateCanonicalSource = async ({ commandExecutor, root, stderr }) => {
   return true;
 };
 
-const isLocalInstructionPath = (relativePath) =>
-  relativePath.startsWith("instructions/") &&
-  !CANONICAL_INSTRUCTION_ROOTS.some((root) =>
-    relativePath.startsWith(`${root}/`),
-  );
-
 const validateLocalPaths = async ({
   commandExecutor,
   instructionRoutes,
@@ -434,16 +331,16 @@ const validateLocalPaths = async ({
 };
 
 const validateLiteralReferences = async ({ root, stderr }) => {
-  const markdownFiles = await collectFromRoots(root, REFERENCE_ROOTS, (file) =>
-    file.endsWith(".md"),
+  const markdownFiles = await collectFromRoots(
+    root,
+    REFERENCE_ROOTS,
+    isReferenceDocument,
   );
   const missing = new Set();
 
   for (const markdownFile of markdownFiles) {
     const source = await readFile(path.join(root, markdownFile), "utf8");
-    for (const match of source.matchAll(/\.ai\/[A-Za-z0-9_./*<>@-]+/g)) {
-      const reference = match[0].replace(/[.,;:]+$/, "");
-      if (/[<>*]/.test(reference)) continue;
+    for (const reference of literalReferences(source)) {
       if (
         /^\.ai\/(artifacts|logs|plans|specs|state|tmp)(\/|$)/.test(reference)
       ) {
@@ -461,81 +358,6 @@ const validateLiteralReferences = async ({ root, stderr }) => {
     `FAIL missing literal .ai references:\n${[...missing].sort().join("\n")}`,
   );
   return false;
-};
-
-function* markdownNodes(node, skipFootnotes = false) {
-  if (skipFootnotes && node.type === "footnoteDefinition") return;
-  yield node;
-  for (const child of node.children ?? [])
-    yield* markdownNodes(child, skipFootnotes);
-}
-
-const markdownHeadingText = (node) => {
-  if (node.children) return node.children.map(markdownHeadingText).join("");
-  if (["text", "inlineCode"].includes(node.type)) return node.value;
-  return ["image", "imageReference"].includes(node.type)
-    ? (node.alt ?? "")
-    : "";
-};
-
-const markdownReferences = async (source) => {
-  const tree = await markdownParsers.markdown.parse(
-    source.replace(/^\uFEFF/, ""),
-    {},
-  );
-  const definitions = new Map();
-  const footnotes = new Map();
-  // Reference definitions are global, even inside unrendered footnotes.
-  for (const node of markdownNodes(tree)) {
-    if (["definition", "footnoteDefinition"].includes(node.type)) {
-      const entries = node.type === "definition" ? definitions : footnotes;
-      const identifier = node.identifier.toUpperCase();
-      if (!entries.has(identifier)) entries.set(identifier, node);
-    }
-  }
-  const nodes = [...markdownNodes(tree, true)];
-  const seenFootnotes = new Set();
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    if (node.type !== "footnoteReference") continue;
-    const identifier = node.identifier.toUpperCase();
-    const definition = footnotes.get(identifier);
-    if (!definition || seenFootnotes.has(identifier)) continue;
-    seenFootnotes.add(identifier);
-    for (const child of definition.children) {
-      for (const descendant of markdownNodes(child, true))
-        nodes.push(descendant);
-    }
-  }
-  const headings = new Set();
-  for (const node of nodes) {
-    if (node.type === "heading") {
-      const base = markdownHeadingText(node)
-        .trim()
-        .toLowerCase()
-        .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "")
-        .replace(/ /g, "-");
-      let heading = base;
-      let suffix = 0;
-      while (headings.has(heading)) heading = `${base}-${++suffix}`;
-      headings.add(heading);
-    }
-  }
-  const links = [];
-  for (const node of nodes) {
-    const destination = ["link", "image"].includes(node.type)
-      ? node
-      : ["linkReference", "imageReference"].includes(node.type)
-        ? definitions.get(node.identifier.toUpperCase())
-        : undefined;
-    if (destination) {
-      links.push({
-        url: destination.url,
-        line: node.position.start.line,
-      });
-    }
-  }
-  return { headings, links };
 };
 
 const resolveMissingTarget = async (target) => {
@@ -580,8 +402,10 @@ const resolveMissingTarget = async (target) => {
 };
 
 const validateMarkdownReferences = async ({ root, stderr }) => {
-  const files = await collectFromRoots(root, REFERENCE_ROOTS, (file) =>
-    file.endsWith(".md"),
+  const files = await collectFromRoots(
+    root,
+    REFERENCE_ROOTS,
+    isReferenceDocument,
   );
   const realRoot = await realpath(root);
   const contained = (base, target) => {
@@ -688,57 +512,6 @@ const validateMarkdownReferences = async ({ root, stderr }) => {
   return false;
 };
 
-const readInstructionRoutes = async ({ root, stderr }) => {
-  const indexPath = path.join(root, "instructions/index.md");
-  if (
-    !(await isContainedFile(root, indexPath)) ||
-    !(await isContainedFile(path.join(root, "instructions"), indexPath))
-  ) {
-    stderr("FAIL missing local instruction index: instructions/index.md");
-    return null;
-  }
-
-  const indexSource = await readFile(indexPath, "utf8");
-  const rulesHeading = /^## Rules\s*$/m.exec(indexSource);
-  if (!rulesHeading) {
-    stderr("FAIL instruction index is missing its Rules section");
-    return null;
-  }
-  const afterHeading = indexSource.slice(
-    rulesHeading.index + rulesHeading[0].length,
-  );
-  const nextSection = afterHeading.search(/^## /m);
-  const rulesSource =
-    nextSection < 0 ? afterHeading : afterHeading.slice(0, nextSection);
-  const loadBullets = [];
-  let currentBullet;
-  for (const line of rulesSource.split("\n")) {
-    if (line.startsWith("- ")) {
-      if (currentBullet?.includes("Load ")) loadBullets.push(currentBullet);
-      currentBullet = line;
-    } else if (currentBullet !== undefined) {
-      currentBullet += `\n${line}`;
-    }
-  }
-  if (currentBullet?.includes("Load ")) loadBullets.push(currentBullet);
-
-  const routes = new Set();
-  for (const bullet of loadBullets) {
-    for (const match of bullet.matchAll(/`([^`\r\n]+\.md)`/g)) {
-      const route = match[1];
-      if (
-        !/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.md$/.test(route) ||
-        route.split("/").some((part) => part === "." || part === "..")
-      ) {
-        stderr("FAIL unsafe instruction route in local index");
-        return null;
-      }
-      routes.add(match[1]);
-    }
-  }
-  return [...routes].sort();
-};
-
 const validateInstructionRoutes = async ({
   instructionRoutes,
   root,
@@ -759,66 +532,6 @@ const validateInstructionRoutes = async ({
   stderr(
     `FAIL missing relative instruction routes:\n${[...missing].sort().join("\n")}`,
   );
-  return false;
-};
-
-const validateParentIndex = async ({
-  commandExecutor,
-  root,
-  stdout,
-  stderr,
-}) => {
-  const parentRoot = path.dirname(root);
-  const parentGitEntry = path.join(parentRoot, ".git");
-  try {
-    await lstat(parentGitEntry);
-  } catch (error) {
-    if (error?.code === "ENOENT") {
-      stdout("SKIP parent .ai index isolation: not applicable");
-      return true;
-    }
-    stderr("FAIL inspect parent Git repository entry");
-    stderr(error instanceof Error ? error.message : String(error));
-    return false;
-  }
-
-  const parentGit = await commandExecutor({
-    command: "git",
-    args: ["rev-parse", "--show-toplevel"],
-    cwd: parentRoot,
-  });
-  if (parentGit.exitCode !== 0) {
-    stderr("FAIL inspect parent Git repository");
-    if (parentGit.stdout?.trim()) stderr(parentGit.stdout.trim());
-    if (parentGit.stderr?.trim()) stderr(parentGit.stderr.trim());
-    return false;
-  }
-
-  const detectedRoot = parentGit.stdout.trim();
-  if (!detectedRoot) {
-    stderr("FAIL inspect parent Git repository: empty top-level path");
-    return false;
-  }
-  if (path.resolve(detectedRoot) !== parentRoot) {
-    stderr(
-      `FAIL inspect parent Git repository: unexpected top-level path ${detectedRoot}`,
-    );
-    return false;
-  }
-
-  const tracked = await listTrackedPaths({
-    commandExecutor,
-    cwd: parentRoot,
-    pathspecs: [".ai"],
-  });
-  if (tracked.exitCode !== 0) {
-    stderr("FAIL list parent tracked .ai paths");
-    if (tracked.stderr?.trim()) stderr(tracked.stderr.trim());
-    return false;
-  }
-  if (tracked.paths.length === 0) return true;
-
-  stderr(`FAIL parent tracks .ai paths:\n${tracked.paths.join("\n")}`);
   return false;
 };
 
@@ -883,8 +596,17 @@ export const runHealthCheck = async ({
   const formatStep = await runStep({
     label: "workflow Markdown and script formatting",
     command: {
-      command: "pnpm",
-      args: ["exec", "prettier", "--check", ...formatFiles],
+      command: process.execPath,
+      args: [
+        fileURLToPath(
+          new URL(
+            "bin/prettier.cjs",
+            import.meta.resolve("prettier/package.json"),
+          ),
+        ),
+        "--check",
+        ...formatFiles,
+      ],
     },
     commandExecutor,
     root,

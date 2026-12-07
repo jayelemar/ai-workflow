@@ -1,1 +1,25 @@
-fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health:push
+export COREPACK_ENABLE_NETWORK=0 GIT_NO_LAZY_FETCH=1
+# Husky prepends a relative dependency bin directory to PATH.
+remaining_path=${PATH-}:
+hook_path=
+while [ -n "$remaining_path" ]; do
+  entry=${remaining_path%%:*}
+  remaining_path=${remaining_path#*:}
+  case "$entry" in
+    */node_modules/.bin|*/node_modules/.bin/*) ;;
+    /*) hook_path=${hook_path:+$hook_path:}$entry ;;
+  esac
+done
+export PATH="$hook_path"
+fnm_path=$(command -v fnm) || fnm_path=
+case "$fnm_path" in
+  /*) ;;
+  *) fnm_path= ;;
+esac
+if [ -z "$fnm_path" ] || ! "$fnm_path" exec --using=22.23.1 -- node --version >/dev/null; then
+  printf '%s\n' 'Pre-push setup is unavailable. Prepare the local toolchain and retry:' \
+    'rtk proxy fnm install 22.23.1' \
+    'rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --ignore-workspace install --frozen-lockfile --prod=false' >&2
+  exit 1
+fi
+exec "$fnm_path" exec --using=22.23.1 -- node scripts/maintenance/pre-push.mjs --git-hook

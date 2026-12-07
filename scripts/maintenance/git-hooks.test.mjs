@@ -32,16 +32,22 @@ test("installed hooks stop failing commits and pushes and allow passing ones", a
     }
     const fnm = path.join(bin, "fnm");
     const corepack = path.join(bin, "corepack");
+    const node = path.join(bin, "node");
     await writeFile(
       fnm,
       '#!/bin/sh\n[ "$1" = exec ] && [ "$2" = --using=22.23.1 ] && [ "$3" = -- ] || exit 2\nshift 3\nexec "$@"\n',
     );
     await writeFile(
       corepack,
-      '#!/bin/sh\n[ "$1" = pnpm@11.28.11 ] || exit 2\nprintf "%s\\n" "${2}" >> "$HOOK_LOG"\nif [ "$2" = health:push ]; then cat >> "$HOOK_INPUT"; fi\nexit "$HOOK_RESULT"\n',
+      '#!/bin/sh\n[ "$1" = pnpm@11.28.11 ] && [ "$2" = health ] || exit 2\nprintf "%s\\n" health >> "$HOOK_LOG"\nexit "$HOOK_RESULT"\n',
+    );
+    await writeFile(
+      node,
+      '#!/bin/sh\n[ "$COREPACK_ENABLE_NETWORK" = 0 ] || exit 2\nif [ "$1" = --version ]; then exit 0; fi\n[ "$1" = scripts/maintenance/pre-push.mjs ] || exit 2\nprintf "%s\\n" health:push >> "$HOOK_LOG"\ncat >> "$HOOK_INPUT"\nexit "$HOOK_RESULT"\n',
     );
     await chmod(fnm, 0o755);
     await chmod(corepack, 0o755);
+    await chmod(node, 0o755);
     const env = {
       ...process.env,
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
@@ -86,6 +92,18 @@ test("installed hooks stop failing commits and pushes and allow passing ones", a
     assert.ok(head);
     success(run("git", ["init", "--bare", remote]));
     success(run("git", ["remote", "add", "origin", remote]));
+    const dependencyBin = path.join(repository, "node_modules/.bin");
+    await mkdir(dependencyBin, { recursive: true });
+    await writeFile(
+      path.join(dependencyBin, "fnm"),
+      '#!/bin/sh\nprintf "%s\\n" "Unexpected dependency fnm" >&2\nexit 67\n',
+      { mode: 0o755 },
+    );
+    const missingRuntime = run("/bin/sh", ["-e", ".husky/pre-push"], {
+      PATH: dependencyBin,
+    });
+    assert.equal(missingRuntime.status, 1);
+    assert.match(missingRuntime.stderr, /Prepare the local toolchain/);
 
     const rejectedPush = run("git", ["push", "origin", "hook-test"], {
       HOOK_RESULT: "1",
@@ -101,7 +119,11 @@ test("installed hooks stop failing commits and pushes and allow passing ones", a
       ]).status,
       0,
     );
-    success(run("git", ["push", "origin", "hook-test"]));
+    success(
+      run("git", ["push", "origin", "hook-test"], {
+        PATH: `${dependencyBin}${path.delimiter}${env.PATH}`,
+      }),
+    );
     assert.equal(
       run("git", [
         "--git-dir",

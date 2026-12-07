@@ -23,6 +23,7 @@ scripts, and sandboxed browser or network validation.
   feature, component, message, edge case, or bug.
 - Before changing behavior or fixing a bug, confirm or add a failing regression
   at the cheapest practical layer, then make the smallest passing change.
+  Reuse an existing check when it detects the reported failure.
   Use integration for interaction failures and E2E only for a required complete
   workflow. Before adding coverage, state the risk, existing coverage, cheapest
   valid layer, and why future developers will understand the test.
