@@ -7,9 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const FINAL_CONFIRMATION = "PROCEED_CLEAN_CODEX_SESSIONS";
-export const scopeConfirmation = (retentionDays) =>
-  `CLEAN_CODEX_SESSIONS_OLDER_THAN_${retentionDays}_DAYS`;
+const deletionConfirmation = (retentionDays) =>
+  `DELETE_CODEX_SESSIONS_OLDER_THAN_${retentionDays}_DAYS`;
 
 const millisecondsPerDay = 24 * 60 * 60 * 1000;
 const isProfileName = (name) => name === ".codex" || name.startsWith(".codex-");
@@ -434,13 +433,11 @@ export async function cleanupConfirmed({
   openPathsProvider = readOpenPaths,
   preview,
   retentionDays,
-  scope,
 } = {}) {
   if (
     !retentionIsValid(retentionDays) ||
     !Number.isSafeInteger(cutoffMs) ||
-    scope !== scopeConfirmation(retentionDays) ||
-    confirmation !== FINAL_CONFIRMATION
+    confirmation !== deletionConfirmation(retentionDays)
   ) {
     return { status: "cancelled" };
   }
@@ -557,14 +554,12 @@ const run = async () => {
         "--cutoff-ms",
         "--preview",
         "--retention-days",
-        "--scope",
       ]);
       const result = await cleanupConfirmed({
         confirmation: requiredOption(options, "--confirmation"),
         cutoffMs: parseIntegerOption(options, "--cutoff-ms"),
         preview: requiredOption(options, "--preview"),
         retentionDays: parseIntegerOption(options, "--retention-days"),
-        scope: requiredOption(options, "--scope"),
       });
       process.stdout.write(`${JSON.stringify(result)}\n`);
       process.exitCode = result.status === "removed" ? 0 : 1;

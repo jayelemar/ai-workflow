@@ -15,16 +15,12 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import {
-  FINAL_CONFIRMATION,
-  cleanupConfirmed,
-  createInventory,
-  scopeConfirmation,
-} from "./cleanup-codex-history.mjs";
+import { cleanupConfirmed, createInventory } from "./cleanup-codex-history.mjs";
 
 const now = Date.UTC(2026, 10, 20, 12, 0, 0);
 const millisecondsPerDay = 24 * 60 * 60 * 1000;
 const retentionDays = 3;
+const confirmation = `DELETE_CODEX_SESSIONS_OLDER_THAN_${retentionDays}_DAYS`;
 const retentionMs = retentionDays * millisecondsPerDay;
 const cutoffMs = now - retentionMs;
 const helperPath = path.join(
@@ -35,10 +31,30 @@ const forbidLiveHome = `data:text/javascript,${encodeURIComponent(`
   import os from "node:os";
   os.userInfo = () => process.exit(99);
 `)}`;
-const runHelper = (args) =>
+const useFixtureHome = (homeDirectory) =>
+  `data:text/javascript,${encodeURIComponent(`
+    import childProcess from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    import os from "node:os";
+
+    os.userInfo = () => ({ homedir: ${JSON.stringify(homeDirectory)} });
+    const spawn = childProcess.spawn;
+    childProcess.spawn = (command, args, options) =>
+      command === "lsof"
+        ? spawn(process.execPath, ["--eval", ""], options)
+        : spawn(command, args, options);
+    syncBuiltinESMExports();
+  `)}`;
+
+const runHelper = (args, homeDirectory) =>
   spawnSync(
     process.execPath,
-    ["--import", forbidLiveHome, helperPath, ...args],
+    [
+      "--import",
+      homeDirectory ? useFixtureHome(homeDirectory) : forbidLiveHome,
+      helperPath,
+      ...args,
+    ],
     {
       encoding: "utf8",
     },
@@ -204,7 +220,7 @@ test("inventory fails closed when open sessions cannot be inspected", async () =
   assert.deepEqual(inventory.profiles, []);
 });
 
-test("cleanup requires both exact confirmations and leaves sessions unchanged otherwise", async () => {
+test("cleanup rejects missing, malformed, cancelled, legacy, and wrong-day replies", async () => {
   const fixture = await makeFixture();
   const oldSession = await writeSession({
     homeDirectory: fixture.homeDirectory,
@@ -216,18 +232,27 @@ test("cleanup requires both exact confirmations and leaves sessions unchanged ot
     openPathsProvider: openPaths,
   });
 
-  const result = await cleanupConfirmed({
-    confirmation: "PROCEED",
-    cutoffMs,
-    retentionDays,
-    homeDirectory: fixture.homeDirectory,
-    openPathsProvider: openPaths,
-    preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
-  });
+  for (const reply of [
+    undefined,
+    `${confirmation} `,
+    confirmation.toLowerCase(),
+    "CANCEL",
+    "PROCEED_CLEAN_CODEX_SESSIONS",
+    `CLEAN_CODEX_SESSIONS_OLDER_THAN_${retentionDays}_DAYS`,
+    `DELETE_CODEX_SESSIONS_OLDER_THAN_${retentionDays + 1}_DAYS`,
+  ]) {
+    const result = await cleanupConfirmed({
+      confirmation: reply,
+      cutoffMs,
+      retentionDays,
+      homeDirectory: fixture.homeDirectory,
+      openPathsProvider: openPaths,
+      preview: inventory.preview,
+    });
 
-  assert.deepEqual(result, { status: "cancelled" });
-  assert.equal(await readFile(oldSession, "utf8"), "session");
+    assert.deepEqual(result, { status: "cancelled" }, JSON.stringify(reply));
+    assert.equal(await readFile(oldSession, "utf8"), "session");
+  }
 });
 
 test("cleanup rejects a stale preview before deleting any session", async () => {
@@ -241,23 +266,24 @@ test("cleanup rejects a stale preview before deleting any session", async () => 
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
   });
-  await writeSession({
+  const newSession = await writeSession({
     homeDirectory: fixture.homeDirectory,
     name: "newly-discovered.jsonl",
   });
 
   const result = await cleanupConfirmed({
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     cutoffMs,
     retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
+  assert.notEqual(result.inventory.preview, inventory.preview);
   assert.equal(await readFile(oldSession, "utf8"), "session");
+  assert.equal(await readFile(newSession, "utf8"), "session");
 });
 
 test("cleanup refuses a session opened after the preview", async () => {
@@ -278,13 +304,12 @@ test("cleanup refuses a session opened after the preview", async () => {
   });
 
   const result = await cleanupConfirmed({
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     cutoffMs,
     retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: dynamicOpenPaths,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -324,13 +349,12 @@ test("cleanup refuses a replaced session tree without following its symlink", as
   });
 
   const result = await cleanupConfirmed({
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     cutoffMs,
     retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: replaceSessionTree,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -373,13 +397,12 @@ test("cleanup refuses a replaced profile without following its symlink", async (
   });
 
   const result = await cleanupConfirmed({
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     cutoffMs,
     retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: replaceProfile,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "stale-preview");
@@ -423,13 +446,12 @@ test("cleanup reports partial deletion when a later session becomes active", asy
   });
 
   const result = await cleanupConfirmed({
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     cutoffMs,
     retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: dynamicOpenPaths,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "partial");
@@ -463,13 +485,12 @@ test("cleanup removes only eligible sessions and retains session directories", a
   });
 
   const result = await cleanupConfirmed({
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     cutoffMs,
     retentionDays,
     homeDirectory: fixture.homeDirectory,
     openPathsProvider: openPaths,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   });
 
   assert.equal(result.status, "removed");
@@ -487,6 +508,49 @@ test("the CLI rejects a caller-supplied home directory", async () => {
   assert.equal(result.status, 1);
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /cleanup-sessions helper rejected the request/);
+});
+
+test("the CLI accepts only the single-confirmation deletion contract", async () => {
+  const { homeDirectory } = await makeFixture();
+  const oldSession = await writeSession({ homeDirectory });
+  const retentionArgs = [
+    "--retention-days",
+    String(retentionDays),
+    "--cutoff-ms",
+    String(cutoffMs),
+  ];
+  const inventory = runHelper(["inventory", ...retentionArgs], homeDirectory);
+  assert.equal(inventory.status, 0, inventory.stderr);
+  const { preview } = JSON.parse(inventory.stdout);
+  const args = ["cleanup-confirmed", ...retentionArgs, "--preview", preview];
+
+  for (const invalidArgs of [
+    [],
+    [
+      "--scope",
+      `CLEAN_CODEX_SESSIONS_OLDER_THAN_${retentionDays}_DAYS`,
+      "--confirmation",
+      "PROCEED_CLEAN_CODEX_SESSIONS",
+    ],
+    ["--scope", confirmation, "--confirmation", confirmation],
+  ]) {
+    const rejected = runHelper([...args, ...invalidArgs], homeDirectory);
+    assert.equal(rejected.status, 1);
+    assert.equal(rejected.stdout, "");
+    assert.match(
+      rejected.stderr,
+      /cleanup-sessions helper rejected the request/,
+    );
+    assert.equal(await readFile(oldSession, "utf8"), "session");
+  }
+
+  const result = runHelper(
+    [...args, "--confirmation", confirmation],
+    homeDirectory,
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).status, "removed");
+  await assert.rejects(readFile(oldSession), { code: "ENOENT" });
 });
 
 test("inventory derives the cutoff from the selected days and reuses it", async () => {
@@ -510,7 +574,7 @@ test("inventory derives the cutoff from the selected days and reuses it", async 
   assert.equal(refreshed.preview, inventory.preview);
 });
 
-test("cleanup requires the preview and scope for the selected days and cutoff", async () => {
+test("cleanup requires the preview and confirmation for the selected days and cutoff", async () => {
   const fixture = await makeFixture();
   const oldSession = await writeSession({
     homeDirectory: fixture.homeDirectory,
@@ -524,21 +588,20 @@ test("cleanup requires the preview and scope for the selected days and cutoff", 
   const inventory = await createInventory(options);
   const confirmed = {
     ...options,
-    confirmation: FINAL_CONFIRMATION,
+    confirmation,
     preview: inventory.preview,
-    scope: scopeConfirmation(retentionDays),
   };
   const differentDays = retentionDays - 1;
 
-  const mismatchedScope = await cleanupConfirmed({
+  const mismatchedConfirmation = await cleanupConfirmed({
     ...confirmed,
     retentionDays: differentDays,
   });
-  assert.equal(mismatchedScope.status, "cancelled");
+  assert.equal(mismatchedConfirmation.status, "cancelled");
   const mismatchedPreview = await cleanupConfirmed({
     ...confirmed,
     retentionDays: differentDays,
-    scope: scopeConfirmation(differentDays),
+    confirmation: `DELETE_CODEX_SESSIONS_OLDER_THAN_${differentDays}_DAYS`,
   });
   assert.equal(mismatchedPreview.status, "stale-preview");
   const changedCutoff = await cleanupConfirmed({

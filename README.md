@@ -149,11 +149,12 @@ under [Task Resources](instructions/shared/task-resources.md).
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local
 setup requires a setup request; selected cleanup requires its complete inventory
-and exact confirmation. `$cleanup-sessions` asks how many days of Codex sessions
-to keep, inventories every local Codex profile, and excludes live sessions. It
-requires two exact confirmations before permanently deleting transcripts older
-than the selected number of days. Read-only skill discovery, instruction
-management, and returning worktree docs remain [independent prompts](prompts/README.md).
+and exact confirmation. `$cleanup-sessions` uses the supplied retention period
+or asks how many days to keep. It inventories every local Codex profile, excludes
+live sessions, and shows one summary with one exact confirmation for permanent
+deletion. If the inventory changes, it asks for fresh approval only when the
+refresh succeeds and finds eligible sessions. Read-only skill discovery,
+instruction management, and returning worktree docs remain [independent prompts](prompts/README.md).
 
 [Return Worktree Docs](prompts/return-worktree-docs.md) reviews task-owned
 documentation and instruction changes for return to the original workspace.
