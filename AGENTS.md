@@ -93,13 +93,17 @@ independent review, follow
 
 - Before selecting or running validation, follow
   [Accessibility test approval](instructions/shared/testing.md#accessibility-test-approval).
+- Before editing a small fix, state the expected behavior and its check in one
+  sentence, then proceed. Record detailed acceptance and validation in the
+  living plan when the work requires one.
 - Run the smallest sufficient checks for every acceptance criterion and
   completion invariant. For environment-specific evidence, follow the
   [Testing Instructions](instructions/shared/testing.md#environment-requirements).
   Required acceptance evidence cannot be downgraded or skipped.
-  Unavailable required evidence blocks completion.
+  Try to recover unavailable required checks. Unavailable required evidence blocks completion.
 - Check the actual diff against the request, plan, routed guidance, and unrelated
-  work. Report scope, results, and limitations. For any unavailable or deferred
+  work. Report the checks that ran, their results, and the commit or diff they
+  exercised. For any unavailable or deferred
   check, report the unverified behavior, risk, blocker, and smallest follow-up.
 
 ## `.ai` Repository Boundary

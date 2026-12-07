@@ -263,7 +263,7 @@ The independent package requires Node `>=22.13` and pins its toolchain. From
 the containing workspace:
 
 ```bash
-rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai --ignore-workspace install --frozen-lockfile
+rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai --ignore-workspace install --frozen-lockfile --prod=false
 rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health
 rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health:full
 rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai test:focused
@@ -274,22 +274,44 @@ selects Node `22.23.1` through `fnm`, then its pinned Corepack pnpm 11 release.
 The checked-in pnpm policy explicitly denies `esbuild` lifecycle scripts; the
 workflow test runtime does not require that script.
 Before a commit, the hook runs `health` for source, routing, configuration, and
-formatting checks. Before a push, it runs `health:push`: static health checks
+formatting checks. Before a push, the hook starts the pre-push script directly
+with pinned Node. Static health checks
 always run, and changed files across every pushed ref select the affected test
 suites.
 Ordinary skills and documentation run the fast guidance tests. Setup code and
 the setup reference run setup regressions; worktree setup instructions run
 the worktree regressions, including executable Markdown. Hook and health
-changes run their respective tests. Committed differences from a pushed ref to the current checkout, plus local
-tracked and untracked edits, are included because tests execute the current checkout.
+changes run their respective tests. For each distinct outgoing commit, the hook
+selects tests from that commit's remote comparisons and runs checks in a
+temporary detached checkout. It copies only the ignored instruction inputs
+and explicitly linked local files needed by health. It rejects active checkout
+filters and other attributes that would change committed bytes before writing
+the checkout files, and preserves committed symlinks. It checks parent-index
+isolation in the original workspace and runs checks with the pinned Node and
+installed formatter directly.
+Staged and unstaged changes stay in the developer's checkout.
+The launcher loads its own instruction context helpers and runs the outgoing
+health script from the detached checkout.
 
 New remote refs, unavailable comparison commits, unknown file types, toolchain
 changes, and direct invocation without Git's ref input fall back to the full
-suite. Ref deletions still run static health. This selection reduces routine
+suite. Ref deletions still run static health. A push with no outgoing refs
+skips verification. This selection reduces routine
 push time; it does not run every regression on every push. Use
 `rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health:full`
-for explicit comprehensive validation. No validation cache or remote fetch is used. A failed check stops the Git operation. Validation runs
-locally; no GitHub Actions workflow or separate CI instruction index is needed.
+for explicit comprehensive validation. The hook uses the outgoing lockfile and
+the package store resolved from the source checkout. It installs development
+dependencies with offline resolution and lifecycle scripts disabled. The store
+lookup uses the pinned pnpm release and resolves relative store settings from
+the source checkout without loading its working-copy manifest.
+Dependency install output stays inside the detached checkout.
+Install uses the outgoing pnpm workspace settings when a workspace manifest is
+committed. The hook limits workspace discovery to the checkout's root project
+and requires the committed `pnpm-lock.yaml`.
+If a runtime or dependency is missing, run the preparation command printed by
+the hook and retry. If the manifest and lockfile differ, regenerate and commit
+the lockfile before retrying. Each check reports the outgoing commit. A failed check
+stops the Git operation. Validation runs locally.
 Keep the ignored `instructions/index.md` current when instructions change.
 
 Health can also run anywhere with

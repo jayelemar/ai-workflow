@@ -1006,7 +1006,9 @@ test("full health performs formatting and every discovered script test", async (
     assert.ok(
       fixture.commands.some(
         (command) =>
-          command.command === "pnpm" && command.args.includes("prettier"),
+          command.command === process.execPath &&
+          command.args[0].endsWith("/bin/prettier.cjs") &&
+          command.args.includes("--check"),
       ),
     );
     assert.ok(
@@ -1470,13 +1472,18 @@ test("local Git hooks delegate to the existing health commands", async () => {
     ["pre-commit", "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health"],
     [
       "pre-push",
-      "fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 health:push",
+      'exec "$fnm_path" exec --using=22.23.1 -- node scripts/maintenance/pre-push.mjs --git-hook',
     ],
   ]) {
-    assert.equal(
-      (await readFile(path.join(workflowRoot, ".husky", hook), "utf8")).trim(),
-      command,
-    );
+    const source = (
+      await readFile(path.join(workflowRoot, ".husky", hook), "utf8")
+    ).trim();
+    assert.equal(source.split("\n").at(-1), command);
+    if (hook === "pre-push")
+      assert.match(
+        source,
+        /^export COREPACK_ENABLE_NETWORK=0 GIT_NO_LAZY_FETCH=1$/m,
+      );
   }
 });
 
