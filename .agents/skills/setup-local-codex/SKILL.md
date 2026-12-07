@@ -6,6 +6,8 @@ description: Set up or repair project-local Codex instructions, configuration, a
 # Setup Local Codex
 
 Run only when the operator explicitly requests local project instruction setup.
+Run from the original project root containing `.ai/`. This workspace supplies
+the instruction routing and context for later worktree setup.
 
 1. Read and follow [Codex Setup](../../../docs/codex-setup.md), including its
    preservation, preflight, conflict, and recovery requirements.
