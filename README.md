@@ -158,6 +158,7 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md)       | Inventory and clean bulk-selected plans after confirmation   |
 | [Cleanup Sessions](.agents/skills/cleanup-sessions/SKILL.md)       | Permanently clean Codex sessions past a chosen age           |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
+| [Record Demo](.agents/skills/record-demo/SKILL.md)                 | Capture a focused demo on Android, iOS, or Edge              |
 | [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task while the user writes product code     |
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local

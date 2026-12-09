@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Record Demo",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "tabCapture",
+    "offscreen",
+    "downloads"
+  ],
+  "background": { "service_worker": "edge-worker.mjs", "type": "module" },
+  "action": { "default_popup": "edge-popup.html" }
+}

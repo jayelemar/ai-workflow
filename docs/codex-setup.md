@@ -245,7 +245,7 @@ After setup, verify in a fresh client:
    root in `cwds` and `forceReload: true`. Confirm `create-plan`,
    `worktree-setup`, `git-commit`, `pull-request`, `show-summary`, `cleanup-worktree`, `teacher`,
    `cleanup-sessions`, `setup-local-codex`,
-   `manual-qa-checklist`, and `brainstorm` are enabled and resolve to this
+   `manual-qa-checklist`, `brainstorm`, and `record-demo` are enabled and resolve to this
    project's source. File inspection alone does not prove native discovery.
 2. Ask for instruction sources; verify root-first routing. Plan creation loads
    `.ai/.agents/skills/create-plan/SKILL.md`; saved-plan execution follows
