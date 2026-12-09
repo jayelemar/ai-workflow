@@ -96,9 +96,11 @@ $teacher
 
 Use native Execute plan, `/goal`, or a normal request to implement a saved plan.
 All follow the same execution rules; controlled work requires independent final review.
-Prepare worktrees after saving the plan and before starting its Goal. Run the
-handoff's tmux launcher to open Codex with the task root's Full Access config, then
-paste the execution prompt into that session. Matching interrupted
+For a current-checkout plan, `$create-plan` gives you an execution prompt for
+that checkout. For a worktree plan, it gives you a `$worktree-setup` command to
+run from the original workspace. Run the setup handoff's tmux launcher to open
+Codex with the task root's Full Access config, then paste the task-local
+execution prompt into that session. Matching interrupted
 setups can be resumed after Git and context verification. Setup finishes with
 copied `.ai/`, `.agents/`, `AGENTS.override.md`, and the generated
 `.codex/config.toml` excluded from application Git
