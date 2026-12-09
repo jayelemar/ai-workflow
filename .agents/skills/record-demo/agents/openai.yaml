@@ -1,0 +1,4 @@
+interface:
+  display_name: "Record Demo"
+  short_description: "Record a focused app or browser demo automatically"
+  default_prompt: "Use $record-demo to record this flow from its first meaningful screen through the result."

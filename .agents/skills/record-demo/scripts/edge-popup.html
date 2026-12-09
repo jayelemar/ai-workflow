@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record Demo</title>
+    <link rel="stylesheet" href="edge-popup.css" />
+    <script type="module" src="edge-popup.mjs"></script>
+  </head>
+  <body>
+    <h1>Record Demo</h1>
+    <p id="status" role="status"></p>
+    <form id="arm">
+      <label
+        >Start checkpoint<input
+          name="start"
+          required
+          placeholder="selector:#intro"
+      /></label>
+      <label
+        >Success checkpoint<input
+          name="success"
+          required
+          placeholder="text:Application sent"
+      /></label>
+      <label
+        >Failure checkpoints <small>optional, one per line</small
+        ><textarea name="failures" rows="2"></textarea>
+      </label>
+      <details>
+        <summary>Recording options</summary>
+        <label
+          >Wait for start (seconds)<input
+            name="armSeconds"
+            type="number"
+            min="1"
+            max="300"
+            value="300"
+            required
+        /></label>
+        <label
+          >Maximum clip length (seconds)<input
+            name="captureSeconds"
+            type="number"
+            min="1"
+            max="180"
+            value="180"
+            required
+        /></label>
+        <label
+          >Filename stem in Downloads<input
+            name="destination"
+            placeholder="record-demo"
+        /></label>
+      </details>
+      <button type="submit">Arm this tab</button>
+    </form>
+    <button id="stop" type="button" hidden>Stop recording</button>
+  </body>
+</html>

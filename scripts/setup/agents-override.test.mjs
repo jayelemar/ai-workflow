@@ -72,6 +72,7 @@ const skillNames = [
   "manual-qa-checklist",
   "brainstorm",
   "teacher",
+  "record-demo",
 ];
 const legacySkillNames = [
   "ai-build",

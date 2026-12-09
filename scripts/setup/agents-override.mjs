@@ -32,6 +32,7 @@ const SKILL_NAMES = [
   "manual-qa-checklist",
   "brainstorm",
   "teacher",
+  "record-demo",
 ];
 const SKILL_PATHS = SKILL_NAMES.map((name) => `.agents/skills/${name}`);
 const LEGACY_SKILL_NAMES = [
