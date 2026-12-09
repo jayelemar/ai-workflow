@@ -35,8 +35,8 @@ required format without writing files. When saving is permitted, use the user's
 path or the reference's `.ai/plans/` naming convention. Revise the same selected
 plan rather than creating companion specifications or status artifacts.
 
-After saving a new plan, report its exact path and provide the reference's
-ready-to-copy `/goal` prompt as a convenience. Native Execute plan and normal
-implementation requests are equally supported. Do not start the Goal automatically.
-For controlled work, include the required independent final review in the plan
-and its execution handoff.
+After saving a new plan, report its exact path and provide the
+[handoff for its execution venue](references/plan-template.md#execution-handoff).
+Native Execute plan and normal implementation requests are equally supported.
+Do not start the Goal automatically. For controlled work, include the required
+independent final review in the plan and its execution handoff.

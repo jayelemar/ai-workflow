@@ -35,10 +35,26 @@ test("the change skill uses progressive disclosure", async () => {
     plan,
     /generated filename stem must contain 2–4 meaningful\s+words/i,
   );
-  assert.match(plan, /ready-to-copy\s+execution prompt/i);
-  assert.match(plan, /\/goal Implement <exact-plan-path>/);
   assert.match(review, /Review the actual Git diff/);
   assert.match(metadata, /\$create-plan/);
+});
+
+test("saved plans offer the next command for their execution venue", async () => {
+  const plan = await read(
+    ".agents/skills/create-plan/references/plan-template.md",
+  );
+  const [, currentCheckout, worktree] = plan.split(
+    /^### (?:Current checkout|Worktree)\n/m,
+  );
+
+  assert.ok(currentCheckout && worktree, "Both venues need a handoff");
+  assert.match(currentCheckout, /^\/goal Implement <exact-plan-path>\./m);
+  assert.doesNotMatch(currentCheckout, /^\$worktree-setup\b/m);
+  assert.match(
+    worktree,
+    /^\$worktree-setup plan: <source-relative-plan-path>$/m,
+  );
+  assert.doesNotMatch(worktree, /^\/goal\b/m);
 });
 
 test("brainstorm offers a guarded direct-fix handoff", async () => {
@@ -79,7 +95,6 @@ test("routine, planned, and controlled work stay proportional", async () => {
     /without\s+creating workflow artifacts?|creates no\s+workflow artifact/i,
   );
   assert.match(source, /one living plan/i);
-  assert.match(source, /After saving a new plan[\s\S]+ready-to-copy `\/goal`/i);
   assert.match(source, /Do not start the Goal automatically/i);
   assert.match(source, /authentication, authorization, payments, secrets/);
   assert.match(source, /independent final review/i);

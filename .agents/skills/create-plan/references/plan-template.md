@@ -61,6 +61,9 @@ Pending.
 - Record the execution venue in every saved plan. If the venue is not explicit,
   ask whether to use the current checkout or a worktree. Do not ask a generic
   resource-type question.
+- Worktree setup requires a source plan under `.ai/plans/`. If the user supplies
+  a path outside that directory for a worktree plan, resolve the path or venue
+  before saving.
 - For current-checkout execution, inspect and record only the dependencies the
   affected behavior uses, at their consuming configuration boundaries. Never
   print secrets, start services, allocate devices, modify shared data, adopt
@@ -73,13 +76,26 @@ Pending.
 - Add environment, migration, rollback, security, or cross-repository detail
   only when the changed boundary requires it.
 - Keep tasks independently understandable and ordered by dependency.
-- When saving is permitted, report the exact path and offer this ready-to-copy
-  execution prompt without starting it. Native Execute plan and ordinary
-  implementation requests follow the same repository execution rules:
 
-  ```text
-  /goal Implement <exact-plan-path>. Preserve its boundaries, keep the plan updated, run every required validation, and finish only when its definition of done is proven.
-  ```
+## Execution handoff
 
-- For a controlled plan, also require completion of the plan's independent
-  final review before finishing.
+Report the exact saved plan path and show the command for its recorded venue.
+
+### Current checkout
+
+Give this ready-to-copy prompt for the current checkout. For a controlled plan,
+add its required independent final review to the completion criteria.
+
+```text
+/goal Implement <exact-plan-path>. Preserve its boundaries, keep the plan updated, run every required validation, and finish only when its definition of done is proven.
+```
+
+### Worktree
+
+Give this ready-to-copy setup command with the saved plan path relative to the
+original workspace. Run it from that workspace, then use the launcher and
+task-local execution prompt returned by [Worktree Setup](../../worktree-setup/SKILL.md).
+
+```text
+$worktree-setup plan: <source-relative-plan-path>
+```
