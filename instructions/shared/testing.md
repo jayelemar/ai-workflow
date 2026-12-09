@@ -29,6 +29,9 @@ scripts, and sandboxed browser or network validation.
   valid layer, and why future developers will understand the test.
 - Test observable behavior and business outcomes. Avoid implementation-detail,
   call-count, mock-behavior, and framework-internal assertions.
+- When correctness depends on the order of asynchronous events, identify which
+  events can overlap. Reproduce the risky ordering in a deterministic test and
+  verify the observable result. Exercise the component that controls the ordering.
 - Consider property-based testing when many valid inputs or event sequences
   must obey the same rule. Explain the rule being checked, the gap in existing
   coverage, and the expected benefit before proposing additional tests.

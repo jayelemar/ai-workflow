@@ -11,6 +11,9 @@ requested independent review. Review the actual Git diff after plan-owned writer
   Inspect relevant artifacts directly when they establish required behavior,
   and confirm they apply to the reviewed version and environment. Report missing,
   mismatched, or inconclusive evidence as a validation gap.
+- For changes involving overlapping operations, verify that prerequisites complete
+  before dependent work starts. Where applicable, check that late or duplicate
+  results cannot overwrite newer state or repeat a side effect.
 
 ## Findings
 
