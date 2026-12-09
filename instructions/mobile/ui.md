@@ -13,7 +13,7 @@ remain visible, reachable, and usable across supported device sizes.
 - Native, cross-platform, and hybrid mobile application screens.
 - Layout, scrolling, safe-area, keyboard, modal, gesture, text-scaling, and
   viewport-dependent interaction changes.
-- Screen-state presentation, transitions, and recovery actions.
+- Screen-state presentation, transitions, animation, and recovery actions.
 
 ## Rules
 
@@ -51,14 +51,17 @@ remain visible, reachable, and usable across supported device sizes.
   and provide clear recovery actions where applicable.
 - Distinguish initial loading from background refresh. Keep authorized populated
   content visible during refresh and show an appropriate progress indicator.
+- For new or updated React Native animations on Android and iOS, prefer the
+  built-in `Animated` API with `useNativeDriver: true` when it supports the
+  properties being animated and meets the project's motion and accessibility
+  requirements.
 
 ## Placement
 
-- Keep framework APIs, component-library conventions, product paths, supported
-  device matrices, and application-specific styling rules in the repository's
-  local UI instruction.
-- Keep this file independent of React Native, Flutter, SwiftUI, UIKit, Android
-  Views, Jetpack Compose, or a particular mobile testing framework.
+- Keep project-specific framework and component-library conventions, product
+  paths, supported device matrices, and styling rules in the repository's local
+  UI instruction.
+- Keep guidance for all mobile apps framework-independent.
 
 ## Validation
 
