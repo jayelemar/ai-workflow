@@ -22,10 +22,9 @@ remain visible, reachable, and usable across supported device sizes.
 - Treat visibility and reachability as behavior. An interactive control
   existing in the component or accessibility tree does not prove that a user
   can see or activate it.
-- Design vertically growing content for the smallest supported viewport first.
-  When the project does not declare a smaller supported viewport, use a compact
-  portrait baseline of 375 by 667 logical points on iOS and 360 by 640 logical
-  points on Android.
+- Use iPhone 13 at 390 by 844 logical points as the iOS portrait baseline.
+  Use the Pixel 8 emulator as the Android portrait baseline, at approximately
+  412 by 915 dp before system insets.
 - Select viewport coverage under Validation based on the changed layout risk.
   Use logical viewport dimensions as acceptance criteria rather than relying
   only on named device models.
@@ -69,13 +68,13 @@ remain visible, reachable, and usable across supported device sizes.
   correctness depends on viewport dimensions. Follow [test selection](../shared/testing.md#test-selection)
   for functional coverage; a mobile feature change alone does not require a
   viewport matrix or native checks when it has no native-dependent behavior.
-- For a layout-affecting change, default to one compact phone viewport within
-  each platform selected under [Mobile Virtual Devices](virtual-devices.md).
-  Propose a representative modern or tall phone when the change affects shared
-  layout primitives, responsive breakpoints, viewport-relative sizing,
-  distributed spacing, anchored controls, or safe-area handling; when a known
-  defect depends on a larger viewport; or when explicit acceptance criteria
-  require both sizes. State the concrete reason for additional coverage.
+- For a layout-affecting change, default to one phone at the baseline viewport
+  for each platform selected under [Mobile Virtual Devices](virtual-devices.md).
+  Add a smaller viewport only when the changed layout has a specific
+  small-screen risk, a known defect depends on it, or acceptance criteria
+  require it. For a compact Android check, use 360 by 640 dp, or the
+  smallest supported viewport if the project declares a smaller one. State the
+  concrete reason for additional coverage.
   Before adopting coverage on two or more devices, obtain approval of the
   specific device list under [Mobile Virtual Devices](virtual-devices.md#rules).
   An explicit user-selected single device overrides the default viewport matrix;
