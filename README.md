@@ -45,10 +45,14 @@ rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:cod
 
 [Brainstorm](.agents/skills/brainstorm/SKILL.md) keeps exploration read-only until
 an explicit `CREATE_PLAN` handoff, or an eligible simple fix uses `APPLY_FIX`.
+Use `RECAP` anytime during the discussion for a chat summary. Questions and
+clarifications can continue after the handoff choices appear.
 
-[Teacher](.agents/skills/teacher/SKILL.md) starts only with `$teacher`. It teaches
-the active chat task in small steps while the user writes product code; it creates
-focused tests and runs the relevant tests automatically.
+[Teacher](.agents/skills/teacher/SKILL.md) starts only with `$teacher`. After
+`START`, it prepares focused tests and shows the active task one step at a time.
+Reply `DONE` to review your edits or `APPLY_STEP` to have Codex apply and review
+the edits shown. Both choices run the focused tests. Ask questions or request a
+different approach in plain language.
 
 [AGENTS.md](AGENTS.md) owns execution, required evidence, and completion for
 native Execute plan, `/goal`, and ordinary implementation requests. The
@@ -66,6 +70,8 @@ Useful invocations:
 Fix the duplicate receipt import. Preserve existing authorization and run the focused receipt tests.
 
 $brainstorm Explore this ticket.
+
+RECAP
 
 CREATE_PLAN
 
@@ -159,7 +165,7 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Cleanup Sessions](.agents/skills/cleanup-sessions/SKILL.md)       | Permanently clean Codex sessions past a chosen age           |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
 | [Record Demo](.agents/skills/record-demo/SKILL.md)                 | Capture a focused demo on Android, iOS, or Edge              |
-| [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task while the user writes product code     |
+| [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task with optional per-step edits by Codex  |
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local
 setup requires a setup request; selected cleanup requires its complete inventory
