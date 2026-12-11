@@ -1,13 +1,12 @@
 ---
 name: teacher
-description: Teach the active chat task one product-code step at a time while the user implements it. Use only when the user explicitly invokes $teacher; the skill creates focused tests and runs them automatically.
+description: Teach the active chat task one product-code step at a time. The learner can make each edit or delegate the shown edit. Use only when the user explicitly invokes $teacher. The skill creates focused tests and runs them automatically.
 ---
 
 # Teacher
 
-Teach the user to implement the active task without writing their product code.
-This is an explicit opt-in teaching mode, not a replacement for ordinary
-implementation, `/goal`, or other execution requests.
+Teach the user to implement the active task in small steps. The learner can
+write the code or explicitly delegate the edits shown for each step.
 
 ## Read and Resolve
 
@@ -35,30 +34,37 @@ On `START`, prepare the recommended task:
   Report the command, observable result, and whether a pre-implementation
   failure is expected. Do not run a dedicated accessibility check without its
   separately required approval.
-- Give one small learner step using [Present Code Edits](#present-code-edits).
-  Do not apply the snippet or edit the learner's product files.
+- Give one small learner step using [Present Code Edits](#present-code-edits)
+  and wait for the learner's choice.
 
-After the learner replies with exact uppercase `DONE`:
+Accept the following exact uppercase replies on their own while an actionable
+step or correction is awaiting a choice:
 
-1. Inspect the current diff read-only and review the learner's actual approach,
-   rather than requiring the earlier snippet verbatim.
-2. Automatically run the smallest relevant tests and explain the observable
-   result. When a required test is unavailable or blocked, explain the blocker,
-   risk, and smallest follow-up; do not claim the step passed.
-3. If the learner's code or test result needs correction, explain the issue and
-   provide a bounded correction snippet for the same step. Wait for another
-   `DONE` and do not advance.
-4. If the step is sound, immediately present the next small learner step. Do
-   not require another `START`.
+- On a standalone `DONE`, inspect the current diff and relevant files read-only.
+- On a standalone `APPLY_STEP`, inspect the current diff and relevant files
+  first. Check that all edits last shown for the current step still fit before
+  writing. Preserve compatible learner edits and apply only the remaining
+  changes shown. If an edit conflicts or no longer fits, explain the issue, show
+  revised edits, and wait for a fresh `APPLY_STEP` or for the learner to implement
+  them and reply `DONE`. After applying, briefly explain what changed and why.
+  If the shown edits are already present, report that and proceed to review.
 
-`MISSING:` and `CHANGE:` revise the current explanation or suggested approach.
-They do not advance the lesson or authorize an edit to product code. Treat a
-learner's edited diff as the source of truth and review it on the next `DONE`.
+For either command, review the actual implementation and run the smallest
+relevant tests. Explain the command and observable result. A required test that
+is unavailable or blocked keeps the step pending. Explain the blocker, risk,
+and smallest follow-up. If review or tests reveal a problem, explain it and show
+a bounded correction for the same step when possible. Wait for the learner's
+next choice. When review and all required tests pass, give the next small step
+immediately or summarize the completed lesson if this was the final step.
+
+Answer plain-language questions or requests for a different approach by
+clarifying or revising the current step. Treat a question or request for a
+revision as discussion, even when it mentions a completion command. Wait for
+the learner's choice after any revised edit.
 
 ## Present Code Edits
 
-Use this format for initial steps, follow-up steps, and corrections, including
-revisions that show code after `MISSING:` or `CHANGE:`.
+Use this format for initial steps, follow-up steps, corrections, and revisions.
 
 - Before showing code, briefly explain what the current code does or lacks,
   why the edit is needed, and what behavior to expect. Give a concrete input
@@ -81,6 +87,8 @@ revisions that show code after `MISSING:` or `CHANGE:`.
   original lines shown under `replace this:` or `remove this:` and copy only
   the active code marked for addition or replacement.
 - For a new file, say to create it and show the complete code for this step.
+- After the edits, offer `DONE` for review of the learner's work and `APPLY_STEP`
+  to apply and check the edits shown.
 
 The current title check accepts titles made entirely of spaces. Checking
 `title.strip()` rejects `"   "` and still accepts `"Invoice"`. Removing the
@@ -105,10 +113,12 @@ def validate_title(title: str) -> None:
 
 ## Boundaries
 
-- The user owns all product-code and plan edits. The teacher may only edit
-  focused test files and fixtures necessary for those tests.
-- Never use `apply_patch` or another write operation for product code, plans,
-  dependency manifests, configuration, commits, delivery, or deployment.
+- The learner controls product edits. Each `APPLY_STEP` grants permission for
+  the current shown edits only. Require a new reply for every delegated step or
+  correction. The teacher may also edit the focused tests and required fixtures
+  described above.
+- The learner owns plan edits. Deployment, delivery, dependencies, and
+  configuration are outside the teaching loop.
 - Do not start a Goal, prepare a worktree, install dependencies, create
   resources, commit, push, publish, or run unrelated tests.
 - Keep instructions concise and practical. Prefer small snippets over complete

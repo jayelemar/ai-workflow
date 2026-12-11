@@ -636,7 +636,7 @@ test("canonical skills declare matching metadata and enable normal matching", as
   }
 });
 
-test("teacher skill keeps product code with the learner and tests with the agent", async () => {
+test("teacher skill reviews manual and explicitly delegated steps", async () => {
   const [skill, metadata] = await Promise.all([
     read(".agents/skills/teacher/SKILL.md"),
     read(".agents/skills/teacher/agents/openai.yaml"),
@@ -645,10 +645,18 @@ test("teacher skill keeps product code with the learner and tests with the agent
   assert.match(skill, /^---\nname: teacher\ndescription: .+\n---/);
   assert.match(skill, /explicitly invokes \$teacher/);
   assert.match(skill, /exact\s+uppercase `START`/);
-  assert.match(skill, /exact uppercase `DONE`/);
-  assert.match(skill, /`MISSING:` and `CHANGE:`/);
-  assert.match(skill, /The user owns all product-code and plan edits/);
-  assert.match(skill, /may only edit\s+focused test files and fixtures/);
+  assert.match(skill, /standalone `APPLY_STEP`/);
+  assert.match(skill, /standalone `DONE`[^\n]*read-only/);
+  assert.match(skill, /preserve compatible learner edits/i);
+  assert.match(skill, /fresh `APPLY_STEP`/);
+  assert.match(skill, /For either command, review/);
+  assert.match(
+    skill,
+    /focused test file and directly required test\s+fixtures/,
+  );
   assert.match(skill, /Automatically run the smallest relevant test command/);
+  assert.doesNotMatch(skill + metadata, /MISSING:|CHANGE:/);
   assert.match(metadata, /\$teacher/);
+  assert.match(metadata, /\bDONE\b/);
+  assert.match(metadata, /\bAPPLY_STEP\b/);
 });
