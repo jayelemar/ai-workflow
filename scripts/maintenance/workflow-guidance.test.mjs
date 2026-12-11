@@ -57,19 +57,34 @@ test("saved plans offer the next command for their execution venue", async () =>
   assert.doesNotMatch(worktree, /^\/goal\b/m);
 });
 
-test("brainstorm offers a guarded direct-fix handoff", async () => {
-  const [skill, metadata] = await Promise.all([
+test("brainstorm keeps recaps and follow-ups read-only and guards handoffs", async () => {
+  const [skill, metadata, readme] = await Promise.all([
     read(".agents/skills/brainstorm/SKILL.md"),
     read(".agents/skills/brainstorm/agents/openai.yaml"),
+    read("README.md"),
   ]);
 
+  const recap = skill.match(/^## RECAP\n([\s\S]+?)(?=^## )/m)?.[1] ?? "";
+  assert.match(recap, /`RECAP` or a plain-language recap request at any point/);
+  assert.match(recap, /in chat/);
+  assert.match(recap, /Continue brainstorming after the recap/);
   assert.match(
     skill,
-    /Type CREATE_PLAN to save an implementation plan, or APPLY_FIX to fix it directly\./,
+    /Answer questions and incorporate clarifications even after offering a handoff/,
+  );
+  assert.doesNotMatch(skill, /repeats? that exact prompt/);
+  assert.match(
+    skill,
+    /only when the user's entire message is its uppercase\s+spelling, allowing surrounding whitespace/,
+  );
+  assert.match(skill, /mixed replies such as\s+`ok CREATE_PLAN`/);
+  assert.match(
+    skill,
+    /Type RECAP to summarize the discussion, CREATE_PLAN to plan the change, or APPLY_FIX to fix it directly\./,
   );
   assert.match(
     skill,
-    /Accept only exact uppercase `CREATE_PLAN` or `APPLY_FIX`/,
+    /Type RECAP to summarize the discussion or CREATE_PLAN to plan the change\./,
   );
   assert.match(
     skill,
@@ -79,7 +94,9 @@ test("brainstorm offers a guarded direct-fix handoff", async () => {
     skill,
     /Never offer or accept `APPLY_FIX` to bypass authentication,[\s\S]+trust boundary/,
   );
+  assert.match(metadata, /RECAP/);
   assert.match(metadata, /APPLY_FIX/);
+  assert.match(readme, /^RECAP$/m);
 });
 
 test("routine, planned, and controlled work stay proportional", async () => {

@@ -45,6 +45,8 @@ rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai setup:cod
 
 [Brainstorm](.agents/skills/brainstorm/SKILL.md) keeps exploration read-only until
 an explicit `CREATE_PLAN` handoff, or an eligible simple fix uses `APPLY_FIX`.
+Use `RECAP` anytime during the discussion for a chat summary. Questions and
+clarifications can continue after the handoff choices appear.
 
 [Teacher](.agents/skills/teacher/SKILL.md) starts only with `$teacher`. After
 `START`, it prepares focused tests and shows the active task one step at a time.
@@ -68,6 +70,8 @@ Useful invocations:
 Fix the duplicate receipt import. Preserve existing authorization and run the focused receipt tests.
 
 $brainstorm Explore this ticket.
+
+RECAP
 
 CREATE_PLAN
 

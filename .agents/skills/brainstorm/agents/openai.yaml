@@ -1,4 +1,4 @@
 interface:
   display_name: "Brainstorm"
   short_description: "Explore ideas before planning or an eligible direct fix"
-  default_prompt: "Use $brainstorm to explore this idea. When ready, offer CREATE_PLAN or APPLY_FIX only when the fix is eligible."
+  default_prompt: "Use $brainstorm to explore this idea. Use RECAP for a chat summary. When ready, offer CREATE_PLAN and include APPLY_FIX only for an eligible fix."
