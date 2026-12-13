@@ -59,18 +59,18 @@ When applicable, verify:
 After successfully implementing a saved plan, end the completion response with
 an optional manual review handoff:
 
-- Provide one ready-to-copy fenced text block beginning with `/review ` followed
-  by the full natural-language review instructions. Include the exact
-  repository/worktree path, the plan path, and the target supported by Git state:
-  uncommitted changes, a specific commit, or changes against a known base.
-  Account for both committed and uncommitted plan-owned work when present.
+- Provide exactly one ready-to-copy fenced text block per saved plan. Start the
+  block with `/review ` followed by the complete natural-language instructions
+  for every affected repository or worktree. Include the exact plan path and
+  pair each exact repository or worktree path with its Git review target. Use
+  uncommitted changes, a specific commit, or changes against a known base as
+  supported by Git state. Account for both committed and uncommitted plan-owned
+  work when present.
 - In that same block, instruct the reviewer to check correctness,
   regressions, plan acceptance criteria, and validation gaps; exclude unrelated
   pre-existing changes and report actionable findings without editing files.
-- Provide one self-contained prompt per affected repository. Keep the command,
-  target, paths, and review instructions together so one copy and paste supplies
-  the complete request. Do not invent slash-command flags or start the review
-  automatically.
+- Use a single `/review` command. Do not invent slash-command flags or start the
+  review automatically.
 - This optional follow-up does not replace controlled work's required
   independent final review, which must be complete before claiming completion.
 - Do not emit this handoff for plan creation, blocked or incomplete
