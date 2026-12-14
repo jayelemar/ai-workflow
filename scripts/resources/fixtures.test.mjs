@@ -114,6 +114,7 @@ class FakeDocker extends DockerProvider {
         mounts,
         declaredVolumes: { "/data": {} },
         ports,
+        networkMode: networkId,
         networks: { private: { NetworkID: networkId } },
         running: false,
       });

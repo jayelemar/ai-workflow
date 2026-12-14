@@ -51,11 +51,18 @@ work or accumulating unnecessary simulators and emulators.
 - Inventory existing devices before creating one. Match the task's required
   device type, OS/runtime, and logical viewport; keep device matrices and
   platform-specific commands in local instructions.
-- In tracked execution, reuse only a suitable device already recorded to the
-  same task and execution, with verified creation ownership and availability.
-  Create the minimum dedicated instances through the context-bearing original
-  helper when needed. Never adopt, rename, or borrow a personal or other-task
-  device.
+- In current-checkout execution, including saved plans, use an existing,
+  compatible, available project development device or one the user selected.
+  Use shared or user-provided devices in place and keep them outside task
+  ownership and cleanup. Preserve their installed apps and data. If no suitable
+  device is available, report the blocked check under
+  [Environment requirements](../shared/testing.md#environment-requirements).
+- In tracked worktree execution, use dedicated devices. For any saved plan,
+  reuse a dedicated device only when recorded to the same task and execution,
+  with verified creation ownership and availability. If a saved plan requires
+  a new device under [Environment requirements](../shared/testing.md#environment-requirements),
+  create the minimum dedicated instances through the context-bearing original
+  helper.
   - **iOS Simulator.** Select the model and runtime from project guidance and
     installed metadata. Use `ios-create --device-type <identifier> --runtime <identifier>`
     for dedicated provisioning. Use DeviceHub for simulator interaction and
@@ -66,18 +73,18 @@ work or accumulating unnecessary simulators and emulators.
     to create or reuse and boot a dedicated AVD. Target it with the returned
     ADB endpoint and serial for that boot. When no suitable owned device is
     available, add `--additional` only after approval of the expanded device list.
-- Outside tracked execution, prefer a suitable
-  available device. Check current session ownership, active test runs, and
-  relevant processes using the platform's available tooling. A booted device is
-  neither proof of use nor proof of availability; a shut-down device may still belong to a pending run.
-  If availability cannot be established, treat the device as unavailable.
+- Before reusing any device, check current session ownership, active test runs,
+  and relevant processes using the platform's available tooling. A booted device
+  is neither proof of use nor proof of availability. A shut-down device may
+  still belong to a pending run. If availability cannot be established, treat
+  the device as unavailable.
 - Do not take over, rename, shut down, reset, or otherwise interrupt a device
   another session or process is using.
-- When suitable owned devices are busy, continue independent work and recheck
-  availability. Create an additional instance only when device testing is
-  blocked and no suitable owned device is available. In tracked execution, an
-  unowned device never satisfies availability. Create only the minimum needed
-  to meet the task's requirements.
+- When suitable devices are busy, continue independent work and recheck
+  availability. Create an additional instance only when a required device check
+  is blocked, no suitable device is available, and
+  [Environment requirements](../shared/testing.md#environment-requirements)
+  authorize the allocation.
 - Recheck the inventory immediately before creation to avoid duplicating a
   device that has become available or was just created. Apply the same reuse
   rules to additional instances in future tasks.

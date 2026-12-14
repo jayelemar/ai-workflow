@@ -7,9 +7,8 @@ iOS simulators and Android emulators; never adopt unrecorded resources.
 
 ## Select
 
-Build and display the complete inventory from [Discover](#discover) as bullets
-before accepting cleanup scope. Only after that initial read-only display, ask
-exactly:
+Discover and display the validated direct source plan names from
+[Discover](#discover) as bullets before accepting cleanup scope. Then ask exactly:
 
 ```text
 Type CLEAN_UP_ALL to clean every eligible plan, CLEAN_UP_EXCEPT plan-1.md, plan-2.md to preserve named plans, or CANCEL to stop.
@@ -47,21 +46,26 @@ real, contained directories without symlinks. Stop on unsafe paths; do not
 create missing directories. An absent `plans/` is an empty inventory and stops
 without a scope prompt or mutation.
 
-Build one complete inventory, grouped by candidate plan in deterministic filename
-order, before accepting the scope command:
+Enumerate every direct `.md` entry and validate the filename, regular file
+type and readability without following links. Preserve and report non-Markdown
+entries and nested directories. Unsafe source entries stop before the scope prompt.
+Treat every validated direct plan as a candidate. Never infer additional plans
+from task roots, branches, open files, or conversation. Display the eligible
+names in deterministic filename order.
 
-1. Enumerate every direct `.md` entry. Preserve and report non-Markdown entries
-   and nested directories. Every candidate must be readable and regular; unsafe
-   inventory or unproven ownership stops before the scope prompt.
-2. Treat every discovered direct plan as a candidate. Never infer additional
-   plans from task roots, branches, open files, or conversation. Derive each
-   safe stem and its exact `<workspace>/.worktrees/<plan-name>/` task root.
-3. Include the source plan, task root and every contained native worktree,
+## Preview selected plans
+
+After a valid scope command, build one complete read-only deletion inventory
+for the selected plans. Read excluded ownership evidence as needed to establish
+selection safety.
+
+1. Derive each selected plan's exact `<workspace>/.worktrees/<plan-name>/` task root.
+   Include the source plan, task root and every contained native worktree,
    `.ai/specs/<plan-name>.spec.md` if present, and paths under `.ai/artifacts/`,
    `.ai/logs/`, `.ai/state/`, and `.ai/tmp/` whose first relative component
    exactly matches the plan name. Include additional records explicitly
    referenced by that plan only beneath those same managed roots.
-4. Inspect entries with `lstat` or equivalent no-follow metadata, including
+2. Inspect entries with `lstat` or equivalent no-follow metadata, including
    dangling links; do not use target-following existence checks. Reject
    traversal and escape from each target's exact allowed root. Reject symlinks
    at source `.ai/`, `plans/`, source plan files, task roots, native worktree
@@ -74,41 +78,32 @@ order, before accepting the scope command:
    ownership of the link's own path, without resolving its destination. Reject
    standalone symlink record targets. Never delete a containing directory to
    bypass inspection.
-5. Check ownership against all source plans and references. Reject
+3. Check ownership against all source plans and references. Reject
    ambiguous/shared ownership and overlapping directory/child targets.
    References cannot transfer another plan's records or worktree. Deduplicate
    only unambiguous paths owned by one candidate. Never use prefixes/globs:
    `account` cannot select `account-recovery` records.
-6. Include every execution and resource from each candidate plan's authoritative
-   `.ai/artifacts/<plan-name>/resources.json`, under its verified task root or
-   the original workspace for parent-backed plans. Invoke the original helper's
-   `inventory --workspace <source-workspace>` with repeated exact `--plan`
-   arguments for the complete candidate set. The helper reads other task records
-   and live provider use to verify ownership; those records are not selected for
-   deletion. A missing task root never removes resource-cleanup obligations.
-   Report any known worktree ownership with missing local evidence and stop.
-   Main-checkout executions add resources only, never their source checkout roots.
-7. Before requesting scope, display the complete inventory as bullets in the
-   same deterministic candidate-plan order. For every plan, show its source
-   plan, present or absent task root, registered worktrees and retained
-   branches, plan-owned records, resources and current use, modified/untracked
-   paths that cleanup could discard, permanent volume/device loss, shared
-   resources preserved, and unexpected task-root entries. Show non-Markdown
-   plan entries, nested directories, and no-target states as separate bullets.
-   If any inventory, ownership, or safety blocker exists, show it as a bullet
-   and stop without asking for scope or making a mutation. Do not print
-   contents, environment values, credentials, secret-derived data, or symlink
-   destinations.
-8. After a valid scope command, invoke the original helper again with repeated
-   exact `--plan` arguments for the selected set and retain that exact JSON
-   preview unchanged for confirmation. Show the required bullet summary: selected and preserved
-   source plans; present or absent task roots; registered worktrees and retained
-   branches; plan-owned records; resources and current use; modified/untracked
-   paths to discard; permanent volume/device loss; shared resources preserved;
-   and unexpected task-root entries. Excluded plans, their task roots, records,
-   and every execution/resource remain untouched. Report unmatched `.worktrees/`
-   task roots without removing them. Stop before confirmation whenever ownership
-   cannot be proven.
+4. Include every selected execution and resource from each selected plan's
+   authoritative `.ai/artifacts/<plan-name>/resources.json`, under its verified
+   task root or the original workspace for parent-backed plans. Invoke the
+   original helper's `inventory --workspace <source-workspace>` with repeated
+   exact `--plan` arguments for the selected set. Retain that exact JSON preview
+   unchanged for the confirmation handoff. The helper reads all relevant
+   manifests and checks live use to verify exact ownership and sharing. A
+   well-identified active excluded plan can stay active. Preserve it, its
+   worktree, records and resources. Block when unresolved ownership or
+   conflicting use affects the selection. A missing task root never removes
+   resource-cleanup obligations. Report missing expected worktree-local evidence
+   and stop. Main-checkout executions add resources only.
+5. Display the selected and preserved targets as bullets. For every selected
+   plan, show the source plan, present or absent task root, registered worktrees
+   and retained branches, plan-owned records, resources and current use,
+   modified/untracked paths, ignored content, symlinks, unexpected task-root
+   entries, permanent data loss, and shared resources preserved. Show excluded
+   plans and the worktrees, records and resources their exclusion protects.
+   Report unmatched `.worktrees/` task roots as preserved. Report any blocker
+   and stop before asking for confirmation. Keep private contents, credentials
+   and symlink destinations out of the display.
 
 ## Inspect
 
@@ -170,7 +165,7 @@ client's command-level approval to retry the canonical helper's `inventory`
 command with the same workspace and exact plan arguments. Request access for
 the helper invocation because its child process performs the host check. If
 approval is unavailable or the retry fails, report the unverified state and
-stop before selection or confirmation.
+stop before confirmation.
 
 Use equivalent approved access for subsequent inventory checks,
 `cleanup-confirmed`, and file-phase verification when they inspect Android
@@ -191,16 +186,24 @@ anything else makes no changes and repeats that exact prompt with both options.
 The invocation itself and every response other than exact `PROCEED_CLEAN_UP` grant no
 deletion authority.
 
-On `PROCEED_CLEAN_UP`, repeat discovery, scope-command validation, ownership checks, and full
-inspection, including the complete symlink inventory, with the same scope command
-before mutation. If discovered/selected/excluded plans, source contents, targets, status,
-registrations, branches, record inventory, or symlink paths or destinations
-changed, display the updated bullet summary and require a new `PROCEED_CLEAN_UP` or `CANCEL`.
-Resource manifests, provider identities, attachments/use, and newly allocated
-resources are part of that comparison. Never regenerate the saved helper preview
-and silently treat it as confirmed.
-Compare every link, including omitted examples; unchanged summary counts alone
-are insufficient. Unsafe changes stop cleanup before mutation.
+On `PROCEED_CLEAN_UP`, repeat discovery, scope-command validation, ownership
+checks, and full selected inspection, including the complete symlink inventory,
+with the same scope command before mutation. Compare the confirmed eligible
+names, selected and excluded scope, and preservation identities. Compare all
+selected source contents, targets, paths, status, registrations, branches,
+records and symlink paths and destinations. Compare every link, including
+omitted examples. Use the original JSON preview with the helper so the locked
+recheck compares selected records, executions, ownership, providers, native
+identity, live attachments and active use.
+
+Size estimates remain visible and may change without expiring confirmation.
+Ordinary edits inside an excluded checkout leave confirmation valid while its
+exclusion, identity and ownership remain proven and selected evidence is unchanged.
+For a material change, report the safe difference and the selected target or
+category affected. Provide a fresh complete preview and require a new
+`PROCEED_CLEAN_UP` or `CANCEL`. Block immediately if safety cannot be established.
+Keep the original resource preview immutable until the operator confirms a new
+preview. Omit contents and symlink destinations from difference reports.
 
 ## Delete and Verify
 

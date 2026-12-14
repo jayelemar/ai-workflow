@@ -60,6 +60,7 @@ class FakeDocker extends DockerProvider {
       labels: structuredClone(labels),
       created: new Date().toISOString(),
       mounts: [],
+      networkMode: "default",
       networks: {},
       containers: {},
       tags: [],

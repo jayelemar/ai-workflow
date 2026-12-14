@@ -7,8 +7,9 @@ checkout or native worktrees. Use the original workspace's
 `.ai/scripts/resources/task-resources.mjs` helper. One authoritative manifest at
 `.ai/artifacts/<plan-name>/resources.json` covers all of a plan's executions.
 The path is relative to the prepared task root for worktree-local plans and
-the original workspace for parent-backed plans. Resource ownership requires
-native provider evidence in addition to the manifest.
+the original workspace for parent-backed plans. Shared or user-provided
+development services and devices used in place stay outside the manifest and task cleanup.
+Resource ownership requires native provider evidence in addition to the manifest.
 Version 1 supports local Docker, iOS Simulator, and Android Emulator. Report
 unsupported providers and stop before allocating through them.
 Compose services delegated through `services.*.provider` are also unsupported,

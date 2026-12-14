@@ -16,7 +16,7 @@ Read `.ai/AGENTS.md` plus relevant routed instructions.
   documentation, instruction, skill, and prompt changes and request separate approval for each
   parent file change. Exclude plans; review starts only on explicit invocation.
 - [Cleanup worktree](../.agents/skills/cleanup-worktree/SKILL.md) (`$cleanup-worktree`): show a
-  complete read-only inventory, then select `CLEAN_UP_ALL`,
+  validated source plan names, then select `CLEAN_UP_ALL`,
   `CLEAN_UP_EXCEPT saved-outfit-details.md, platform-services-mobile.md`, or
   `CANCEL`. The scope command does not delete anything: review its bullet
   summary, then use exact `PROCEED_CLEAN_UP` to remove selected task resources,

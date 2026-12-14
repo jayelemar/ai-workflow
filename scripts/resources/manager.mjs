@@ -46,6 +46,91 @@ function providerArtifact(entry, store) {
   return entry.provider.type === "android" ? androidArtifact(store) : undefined;
 }
 
+function nativeEvidence(resource) {
+  const { taskId, plan, entry, ...status } = resource;
+  // Simulator data size is displayed as an estimate. All other provider
+  // evidence participates in the comparison by default.
+  if (entry.kind === "ios-simulator") delete status.dataBytes;
+  return status;
+}
+
+function nativeChange(before, after) {
+  if (before.state === "preserved" || after.state === "preserved")
+    return "sharing or use changed";
+  if (before.state !== after.state) return "native presence changed";
+  if (before.running !== after.running || before.booted !== after.booted)
+    return "running state changed";
+  for (const field of ["attachments", "volumes", "networks"]) {
+    if (!isDeepStrictEqual(before[field], after[field]))
+      return "native attachments changed";
+  }
+  return "native identity or use evidence changed";
+}
+
+function recordChange(preview, current) {
+  if (
+    preview.workspace !== current.workspace ||
+    !isDeepStrictEqual(preview.plans, current.plans)
+  )
+    return "selected plan scope changed";
+  if (!isDeepStrictEqual(preview.stores, current.stores))
+    return "selected record location or worktree identity changed";
+
+  const previousManifests = new Map(
+    preview.manifests.map((manifest) => [manifest.plan, manifest]),
+  );
+  if (previousManifests.size !== current.manifests.length)
+    return "a selected resource record was added or removed";
+  for (const manifest of current.manifests) {
+    const plan = path.basename(manifest.plan);
+    const before = previousManifests.get(manifest.plan);
+    if (!before) return `${plan}: resource record changed`;
+    if (isDeepStrictEqual(before, manifest)) continue;
+    const previousEntries = new Map(
+      before.resources.map((entry) => [entry.id, entry]),
+    );
+    for (const entry of manifest.resources) {
+      const previous = previousEntries.get(entry.id);
+      if (!previous) return `${plan}: new resource allocation recorded`;
+      if (!sameProvider(previous.provider, entry.provider))
+        return `${plan}: recorded provider identity changed`;
+      if (!isDeepStrictEqual(previous.ownership, entry.ownership))
+        return `${plan}: resource ownership changed`;
+    }
+    if (!isDeepStrictEqual(before.executions, manifest.executions))
+      return `${plan}: execution records changed`;
+    return `${plan}: resource manifest changed`;
+  }
+
+  return null;
+}
+
+function confirmationChange(preview, current) {
+  const records = recordChange(preview, current);
+  if (records) return records;
+  const resourceKey = (resource) => `${resource.plan}:${resource.entry.id}`;
+  const previousResources = new Map(
+    preview.resources.map((resource) => [resourceKey(resource), resource]),
+  );
+  for (const resource of current.resources) {
+    const previous = previousResources.get(resourceKey(resource));
+    if (!previous) return "selected resource evidence was added";
+    const before = nativeEvidence(previous);
+    const after = nativeEvidence(resource);
+    if (!isDeepStrictEqual(before, after))
+      return `${path.basename(resource.plan)}: ${resource.entry.kind} ${nativeChange(before, after)}`;
+    if (
+      !isDeepStrictEqual(previous.entry, resource.entry) ||
+      previous.plan !== resource.plan ||
+      previous.taskId !== resource.taskId
+    )
+      return "selected resource ownership evidence changed";
+  }
+  if (preview.resources.length !== current.resources.length)
+    return "selected resource evidence was removed";
+  return null;
+}
+
 export function environmentContext(environment = process.env) {
   const raw = environment.TASK_RESOURCES_CONTEXT;
   if (raw === undefined) return null;
@@ -590,7 +675,12 @@ export class ResourceManager {
     const selected = new Set(
       manifests.flatMap((manifest) =>
         manifest.resources
-          .filter((entry) => entry.kind === "container" && entry.locator)
+          .filter(
+            (entry) =>
+              entry.kind === "container" &&
+              entry.locator &&
+              entry.state === "present",
+          )
           .map((entry) => entry.locator.id),
       ),
     );
@@ -613,17 +703,21 @@ export class ResourceManager {
           );
         seen.set(key, manifest.taskId);
       }
-    const resources = [];
     for (const manifest of manifests) {
       if (manifest.executions.some((execution) => execution.active))
         throw new Error(
-          "Task execution is still active; release it after all agents/tests finish",
+          `${path.basename(manifest.plan)}: Task execution is still active; release it after all agents/tests finish or exclude the plan`,
         );
+      if (manifest.resources.some((entry) => entry.state === "pending"))
+        throw new Error(
+          `${path.basename(manifest.plan)}: Unresolved resource creation; reconcile its evidence before cleanup`,
+        );
+    }
+    const resources = [];
+    const dockerInventory = this.docker.inventoryPass();
+    for (const manifest of manifests) {
+      const store = stores.find(({ plan }) => plan === manifest.plan);
       for (const entry of manifest.resources) {
-        if (entry.state === "pending")
-          throw new Error(
-            "Unresolved resource creation; reconcile its evidence before cleanup",
-          );
         if (entry.locator === null) continue;
         if (entry.kind === "volume" && entry.locator.containerId) {
           const parent = manifest.resources.find(
@@ -636,29 +730,34 @@ export class ResourceManager {
               "Volume has no corroborating creating-container record",
             );
         }
-        const status =
-          entry.provider.type === "docker"
-            ? await this.docker.verify(
-                entry,
-                ownershipLabels({ workspace }, manifest, entry),
-                selected,
-              )
-            : await this.provider(entry).verify(
-                entry,
-                {
-                  workspace,
-                  plan: manifest.plan,
-                },
-                providerArtifact(
+        let status;
+        try {
+          status =
+            entry.provider.type === "docker"
+              ? await this.docker.verify(
                   entry,
-                  stores.find(({ plan }) => plan === manifest.plan),
-                ),
-              );
-        if (entry.provider.type === "android") verifyAndroidShutdown(status);
-        if (entry.state === "removed" && status.state === "present")
-          throw new Error(
-            "A removed resource reappeared; inspect replacement identity",
+                  ownershipLabels({ workspace }, manifest, entry),
+                  selected,
+                  await dockerInventory.forProvider(entry.provider),
+                )
+              : await this.provider(entry).verify(
+                  entry,
+                  { workspace, plan: manifest.plan },
+                  providerArtifact(entry, store),
+                );
+          if (entry.provider.type === "android") verifyAndroidShutdown(status);
+          if (entry.state === "removed" && status.state !== "absent")
+            throw new Error(
+              "A removed resource reappeared; inspect replacement identity",
+            );
+        } catch (cause) {
+          const error = new Error(
+            `${path.basename(manifest.plan)}: ${entry.kind}: ${cause.message}`,
+            { cause },
           );
+          if (cause.code) error.code = cause.code;
+          throw error;
+        }
         resources.push({
           taskId: manifest.taskId,
           plan: manifest.plan,
@@ -667,6 +766,7 @@ export class ResourceManager {
         });
       }
     }
+    await dockerInventory.verifyIdentities();
     return { workspace, plans, stores, manifests, resources };
   }
 
@@ -694,13 +794,17 @@ export class ResourceManager {
       for (const entry of manifest.resources)
         if (removed.has(entry.id)) entry.state = "removed";
     const current = await this.inventory(preview.workspace, preview.plans);
-    if (
-      !isDeepStrictEqual(current.stores, preview.stores) ||
-      !isDeepStrictEqual(current.manifests, expected) ||
-      current.resources.some((resource) => resource.state !== "absent")
-    )
+    const change = recordChange({ ...preview, manifests: expected }, current);
+    if (change)
       throw new Error(
-        "Resource records changed after cleanup; preserve files and show a fresh preview",
+        `Resource records changed after cleanup: ${change}. Preserve files and show a fresh preview`,
+      );
+    const present = current.resources.find(
+      (resource) => resource.state !== "absent",
+    );
+    if (present)
+      throw new Error(
+        `${path.basename(present.plan)}: ${present.entry.kind} absence is unverified after cleanup. Preserve files`,
       );
     return current;
   }
@@ -714,12 +818,24 @@ export class ResourceManager {
       preview.workspace,
       preview.plans,
       async () => {
-        const current = await this.inventory(preview.workspace, preview.plans);
-        if (JSON.stringify(current) !== JSON.stringify(preview))
+        let current;
+        try {
+          current = await this.inventory(preview.workspace, preview.plans);
+        } catch (cause) {
+          const error = new Error(
+            `Cannot reverify the confirmed resource inventory: ${cause.message}`,
+            { cause },
+          );
+          if (cause.code) error.code = cause.code;
+          throw error;
+        }
+        const change = confirmationChange(preview, current);
+        if (change)
           throw new Error(
-            "Resource inventory changed; show a fresh preview and require PROCEED_CLEAN_UP again",
+            `Resource inventory changed: ${change}. Show a fresh preview and require PROCEED_CLEAN_UP again`,
           );
         const removed = [];
+        const historical = new Set();
         const preserved = current.resources.filter(
           (resource) => resource.state === "preserved",
         );
@@ -738,6 +854,13 @@ export class ResourceManager {
             )) {
               if (resource.state === "preserved") continue;
               const entry = resource.entry;
+              if (entry.state === "removed") {
+                // Keep result order but defer final absence verification
+                // until earlier native removals have finished.
+                historical.add(entry.id);
+                removed.push(entry.id);
+                continue;
+              }
               const manifest = current.manifests.find(
                 (item) => item.taskId === resource.taskId,
               );
@@ -759,16 +882,24 @@ export class ResourceManager {
                         manifest,
                         entry,
                       ),
-                      new Set(
-                        current.resources
-                          .filter((item) => item.entry.kind === "container")
-                          .map((item) => item.entry.locator.id),
-                      ),
+                      // Selected containers have already been removed before
+                      // checking any volume, network or image for deletion.
+                      new Set(),
+                      await provider
+                        .inventoryPass()
+                        .forProvider(entry.provider),
                     )
                   : await provider.verify(entry, nativeContext, artifact);
-              if (status.state === "preserved")
+              if (entry.provider.type === "android")
+                verifyAndroidShutdown(status);
+              const expected = nativeEvidence(resource);
+              // Earlier selected container removals should detach storage,
+              // networks and images. The fresh verification requires this.
+              if (expected.attachments) expected.attachments = [];
+              const checked = nativeEvidence({ entry, ...status });
+              if (!isDeepStrictEqual(expected, checked))
                 throw new Error(
-                  "Resource use changed during deletion; stop and preview again",
+                  `${path.basename(manifest.plan)}: ${entry.kind} ${nativeChange(expected, checked)} during deletion. Show a fresh preview`,
                 );
               if (status.state !== "absent")
                 await provider.remove(entry, nativeContext, artifact);
@@ -796,11 +927,31 @@ export class ResourceManager {
               );
               removed.push(entry.id);
             }
+          if (historical.size) {
+            const final = await this.inventory(
+              current.workspace,
+              current.plans,
+            );
+            const absent = new Set(
+              final.resources
+                .filter(
+                  (resource) =>
+                    resource.entry.state === "removed" &&
+                    resource.state === "absent",
+                )
+                .map((resource) => resource.entry.id),
+            );
+            if ([...historical].some((id) => !absent.has(id)))
+              throw new Error(
+                "Historical resource absence is unverified after cleanup",
+              );
+          }
         } catch (cause) {
+          const verified = removed.filter((id) => !historical.has(id));
           const error = new Error(
-            `Resource cleanup stopped after ${removed.length} removals; keep plan and JSON evidence. ${cause.message}`,
+            `Resource cleanup stopped after ${verified.length} removals; keep plan and JSON evidence. ${cause.message}`,
           );
-          error.removed = removed;
+          error.removed = verified;
           throw error;
         }
         return { cancelled: false, removed, preserved };

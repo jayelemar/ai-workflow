@@ -138,6 +138,32 @@ for required versus optional evidence, completion blocking, and deferred checks.
 
 ## Environment requirements
 
+- Use the current checkout for implementation and validation when the user or
+  accepted plan selects it. Start with focused local checks. Reuse compatible
+  tools, fixtures, and development runtimes available to the task. For UI-only
+  changes, use focused component checks or existing development previews when
+  they prove the affected behavior. Start an ordinary development process in the
+  selected checkout if a required check needs it.
+- For current-checkout validation, choose test commands that use the existing
+  development setup and preserve its data. Complete the safe checks and report
+  a required check as blocked if it needs isolation or risks data the user wants
+  to keep. If the user explicitly authorizes isolation for that check, keep the
+  selected checkout and isolate only the dependency the check needs.
+- For worktree validation, create isolated resources only when required evidence
+  depends on them and the agreed scope authorizes them.
+- For app navigation backed by a disposable local database, use the project's
+  existing seed or fixture setup and verify sign-in with a synthetic test account
+  before handing off. Use the project's documented local method to retrieve the
+  test login. Follow the check's required seed order. If a check needs an empty
+  database, run it before seeding the database for navigation.
+- When asking to create a disposable database for app navigation, name the
+  required check, why it needs isolation, and which test data and login the setup
+  provides. Explain how the existing data is protected and what remains blocked
+  if the user skips the database. Ask for
+  `CREATE_SEEDED_TEST_DATABASE` or `SKIP_TEST_DATABASE` as a standalone reply.
+  A `CREATE_SEEDED_TEST_DATABASE` reply authorizes only the proposed database.
+  After `SKIP_TEST_DATABASE`, continue the safe checks and report the blocked check.
+
 - For environment-dependent behavior, inspect effective configuration in every
   required environment at its consuming boundary. Mocks or local evidence cannot
   prove DNS, TLS, OS association, deployed configuration, or external services.
