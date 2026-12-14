@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { get } from "node:http";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -15,7 +16,89 @@ async function executeWithInput(file, args, { input, ...options }) {
   if (inputError) throw inputError;
   return result;
 }
+// The CLI volume listing can omit Engine warnings even on a successful exit.
+async function readVolumeInventory(socketPath, filters) {
+  const values = new Map();
+  for (const filter of filters) {
+    const separator = filter.indexOf("=");
+    if (separator < 1) throw new Error();
+    const key = filter.slice(0, separator);
+    if (!values.has(key)) values.set(key, []);
+    values.get(key).push(filter.slice(separator + 1));
+  }
+  const query = new URLSearchParams();
+  if (values.size)
+    query.set("filters", JSON.stringify(Object.fromEntries(values)));
+  const response = await new Promise((resolve, reject) => {
+    get(
+      {
+        socketPath,
+        path: values.size ? `/volumes?${query}` : "/volumes",
+        agent: false,
+        signal: AbortSignal.timeout(120_000),
+      },
+      resolve,
+    ).once("error", reject);
+  });
+  if (response.statusCode !== 200) {
+    response.destroy();
+    throw new Error();
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of response) {
+    bytes += chunk.length;
+    if (bytes > 8 * 1024 * 1024) throw new Error();
+    chunks.push(chunk);
+  }
+  if (!response.complete) throw new Error();
+  return JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(
+      Buffer.concat(chunks, bytes),
+    ),
+  );
+}
+
 const ownerKeys = ["ai.task", "ai.execution", "ai.resource", "ai.workspace"];
+
+function completeMounts(mounts) {
+  return (
+    Array.isArray(mounts) &&
+    mounts.every(
+      (mount) =>
+        typeof mount?.Type === "string" &&
+        (mount.Type !== "volume" || typeof mount.Name === "string"),
+    )
+  );
+}
+
+function containerNetworkEntries(networks) {
+  if (networks === null) return [];
+  if (typeof networks !== "object" || Array.isArray(networks))
+    throw new Error("Docker container network evidence is incomplete");
+  const entries = Object.entries(networks);
+  if (entries.some(([, network]) => typeof network?.NetworkID !== "string"))
+    throw new Error("Docker container network evidence is incomplete");
+  return entries;
+}
+
+function usesNetwork(container, network) {
+  const mode = container.networkMode;
+  if (typeof mode !== "string" || !mode)
+    throw new Error("Docker container network configuration is incomplete");
+  const endpoints = containerNetworkEntries(container.networks);
+  // Docker accepts unique ID prefixes and can store them as keys for
+  // configured endpoints before an endpoint has a native ID.
+  const matches = (reference) =>
+    reference !== "" &&
+    (reference === network.name || network.id.startsWith(reference));
+  return (
+    matches(mode) ||
+    endpoints.some(([reference, endpoint]) =>
+      matches(endpoint.NetworkID || reference),
+    )
+  );
+}
 
 export function ownershipLabels(context, manifest, entry) {
   return {
@@ -54,8 +137,13 @@ export function requireLoopbackPublications(container) {
 // Invoke Docker directly: tracking proxies can persist credential-bearing argv.
 // Never include stdout/stderr in errors; those may contain private configuration.
 export class DockerProvider {
-  constructor({ run = executeWithInput, environment } = {}) {
+  constructor({
+    run = executeWithInput,
+    readVolumes = readVolumeInventory,
+    environment,
+  } = {}) {
     this.run = run;
+    this.readVolumes = readVolumes;
     this.environment = environment;
   }
 
@@ -122,52 +210,125 @@ export class DockerProvider {
     }
   }
 
+  async listVolumes(provider, filters) {
+    try {
+      if (!/^unix:\/\/\/[^\r\n\0]+$/.test(provider.endpoint)) throw new Error();
+      const { Volumes, Warnings } = await this.readVolumes(
+        provider.endpoint.slice("unix://".length),
+        filters,
+      );
+      if (
+        (Warnings !== null &&
+          (!Array.isArray(Warnings) || Warnings.length !== 0)) ||
+        (Volumes !== null && !Array.isArray(Volumes))
+      )
+        throw new Error();
+      const names = (Volumes ?? []).map((volume) => volume?.Name);
+      if (
+        names.some(
+          (name) =>
+            typeof name !== "string" ||
+            !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name),
+        )
+      )
+        throw new Error();
+      return [...new Set(names)];
+    } catch {
+      throw new Error(
+        "Docker volume inventory is incomplete; resource state is unverified",
+      );
+    }
+  }
+
   async list(kind, provider, filters = []) {
+    if (kind === "volume") return this.listVolumes(provider, filters);
     const args =
       kind === "container"
         ? ["container", "ls", "--all", "--no-trunc", "--format", "{{.ID}}"]
         : kind === "image"
           ? ["image", "ls", "--all", "--no-trunc", "--quiet"]
-          : [
-              kind,
-              "ls",
-              ...(kind === "network" ? ["--no-trunc"] : []),
-              "--format",
-              kind === "volume" ? "{{.Name}}" : "{{.ID}}",
-            ];
+          : ["network", "ls", "--no-trunc", "--format", "{{.ID}}"];
     for (const filter of filters) args.push("--filter", filter);
-    return [
-      ...new Set(
-        (await this.command(args, provider.endpoint))
-          .split("\n")
-          .filter(Boolean),
-      ),
-    ];
+    const output = await this.command(args, provider.endpoint);
+    const ids = output ? output.split("\n") : [];
+    const exactId =
+      kind === "image"
+        ? /^sha256:[a-f0-9]{64}$/
+        : kind === "network"
+          ? // Complete lists can also contain Swarm networks we do not own.
+            /^(?:[a-f0-9]{64}|[a-z0-9]{25})$/
+          : /^[a-f0-9]{64}$/;
+    if (ids.some((id) => !exactId.test(id)))
+      throw new Error(
+        `Docker ${kind} inventory is incomplete; resource state is unverified`,
+      );
+    // Image listings can repeat the same ID for different tags.
+    return [...new Set(ids)];
   }
 
-  async inspect(kind, id, provider) {
-    await this.verifyIdentity(provider);
-    // Enumerating successfully before declaring absence distinguishes removal
-    // from permission failures, daemon failures, and corrupt inspect output.
-    const ids = await this.list(kind, provider);
-    if (!ids.includes(id)) return null;
+  // A pass is scoped to one read-only inspection. Mutations must obtain their
+  // own fresh evidence, including another daemon identity check.
+  inventoryPass() {
+    const providers = new Map();
+    return {
+      forProvider: async (provider) => {
+        const key = JSON.stringify([provider.endpoint, provider.daemonId]);
+        if (!providers.has(key)) {
+          await this.verifyIdentity(provider);
+          const lists = new Map();
+          let attachments;
+          const snapshot = {
+            ids: async (kind) => {
+              if (!lists.has(kind))
+                lists.set(
+                  kind,
+                  this.list(kind, provider).then((ids) => new Set(ids)),
+                );
+              return lists.get(kind);
+            },
+            containers: () =>
+              (attachments ??= this.containers(provider, snapshot)),
+          };
+          providers.set(key, { provider, snapshot });
+        }
+        return providers.get(key).snapshot;
+      },
+      verifyIdentities: async () => {
+        for (const { provider } of providers.values())
+          await this.verifyIdentity(provider);
+      },
+    };
+  }
+
+  async inspect(kind, id, provider, snapshot) {
+    // A successful complete listing distinguishes absence from an inspect
+    // failure. A listed object with an incomplete inspect must fail closed.
+    if (snapshot) {
+      if (!(await snapshot.ids(kind)).has(id)) return null;
+    } else {
+      await this.verifyIdentity(provider);
+      if (!(await this.list(kind, provider)).includes(id)) return null;
+    }
     const templates = {
       container:
         '{"id":{{json .Id}},"created":{{json .Created}},"labels":{{json (index .Config "Labels")}},"mounts":{{json .Mounts}},"declaredVolumes":{{json (index .Config "Volumes")}},"binds":{{json (index .HostConfig "Binds")}},"requestedMounts":{{json (index .HostConfig "Mounts")}},"image":{{json .Image}},"running":{{json .State.Running}},"networkMode":{{json (index .HostConfig "NetworkMode")}},"networks":{{json (index .NetworkSettings "Networks")}},"ports":{{json (index .NetworkSettings "Ports")}}}',
       volume:
         '{"name":{{json .Name}},"created":{{json .CreatedAt}},"labels":{{json (index . "Labels")}}}',
       network:
-        '{"id":{{json .Id}},"created":{{json .Created}},"labels":{{json (index . "Labels")}},"containers":{{json (index . "Containers")}},"driver":{{json .Driver}},"options":{{json (index . "Options")}}}',
+        '{"id":{{json .Id}},"name":{{json .Name}},"created":{{json .Created}},"labels":{{json (index . "Labels")}},"containers":{{json (index . "Containers")}},"driver":{{json .Driver}},"options":{{json (index . "Options")}}}',
       image:
         '{"id":{{json .Id}},"labels":{{json (index .Config "Labels")}},"tags":{{json .RepoTags}}}',
     };
     try {
-      return JSON.parse(
+      const actual = JSON.parse(
         await this.command(
           [kind, "inspect", "--format", templates[kind], id],
           provider.endpoint,
         ),
       );
+      if ((kind === "volume" ? actual?.name : actual?.id) !== id)
+        throw new Error();
+      return actual;
     } catch {
       throw new Error(
         `Cannot inspect recorded Docker ${kind}; no absence or ownership conclusion is safe`,
@@ -182,12 +343,15 @@ export class DockerProvider {
     ]);
   }
 
-  async containers(provider) {
-    await this.verifyIdentity(provider);
-    const ids = await this.list("container", provider);
+  async containers(provider, snapshot) {
+    if (!snapshot) await this.verifyIdentity(provider);
+    const ids = snapshot
+      ? [...(await snapshot.ids("container"))]
+      : await this.list("container", provider);
+    const expected = new Set(ids);
     if (!ids.length) return [];
     const template =
-      '{"id":{{json .Id}},"labels":{{json (index .Config "Labels")}},"mounts":{{json .Mounts}},"image":{{json .Image}}}';
+      '{"id":{{json .Id}},"labels":{{json (index .Config "Labels")}},"mounts":{{json .Mounts}},"image":{{json .Image}},"networkMode":{{json (index .HostConfig "NetworkMode")}},"networks":{{json (index .NetworkSettings "Networks")}}}';
     try {
       const result = (
         await this.command(
@@ -202,7 +366,10 @@ export class DockerProvider {
         result.length !== ids.length ||
         new Set(result.map((item) => item.id)).size !== ids.length ||
         result.some(
-          (item) => !ids.includes(item.id) || !Array.isArray(item.mounts),
+          (item) =>
+            !expected.has(item.id) ||
+            !completeMounts(item.mounts) ||
+            typeof item.image !== "string",
         )
       )
         throw new Error();
@@ -214,10 +381,15 @@ export class DockerProvider {
     }
   }
 
-  async verify(entry, expected, selectedContainerIds = new Set()) {
+  async verify(entry, expected, selectedContainerIds = new Set(), snapshot) {
     const locator = entry.locator;
     const identity = entry.kind === "volume" ? locator.name : locator.id;
-    const actual = await this.inspect(entry.kind, identity, entry.provider);
+    const actual = await this.inspect(
+      entry.kind,
+      identity,
+      entry.provider,
+      snapshot,
+    );
     if (!actual) return { state: "absent" };
     const parentVolume = entry.kind === "volume" && locator.containerId;
     if (!owns(actual.labels, expected)) {
@@ -229,15 +401,19 @@ export class DockerProvider {
       );
     }
     const containers =
-      entry.kind === "volume" || entry.kind === "image"
-        ? await this.containers(entry.provider)
+      entry.kind === "volume" ||
+      entry.kind === "image" ||
+      entry.kind === "network"
+        ? await (snapshot?.containers() ?? this.containers(entry.provider))
         : [];
+    let attachments = [];
     if (entry.kind === "volume") {
       if (parentVolume) {
         const parent = await this.inspect(
           "container",
           locator.containerId,
           entry.provider,
+          snapshot,
         );
         if (
           parent &&
@@ -254,43 +430,83 @@ export class DockerProvider {
           );
         }
       }
-      if (
-        containers.some(
-          (container) =>
-            !selectedContainerIds.has(container.id) &&
-            container.mounts.some(
-              (mount) => mount.Type === "volume" && mount.Name === locator.name,
-            ),
+      attachments = containers
+        .filter((container) =>
+          container.mounts.some(
+            (mount) => mount.Type === "volume" && mount.Name === locator.name,
+          ),
         )
-      ) {
+        .map((container) => container.id);
+      if (attachments.some((id) => !selectedContainerIds.has(id)))
         throw new Error("Recorded volume is attached to another container");
-      }
     }
-    if (
-      entry.kind === "network" &&
-      Object.keys(actual.containers ?? {}).some(
-        (id) => !selectedContainerIds.has(id),
+    if (entry.kind === "network") {
+      if (
+        typeof actual.name !== "string" ||
+        !actual.name ||
+        (actual.containers !== null &&
+          (typeof actual.containers !== "object" ||
+            Array.isArray(actual.containers)))
       )
-    ) {
-      throw new Error("Recorded network is used by another container");
+        throw new Error("Docker network attachment inventory is incomplete");
+      // Stopped containers can retain configuration after their live endpoint
+      // disappears from network inspect.
+      attachments = [
+        ...new Set([
+          ...Object.keys(actual.containers ?? {}),
+          ...containers
+            .filter((container) => usesNetwork(container, actual))
+            .map(({ id }) => id),
+        ]),
+      ];
+      if (attachments.some((id) => !selectedContainerIds.has(id)))
+        throw new Error("Recorded network is used by another container");
     }
     if (entry.kind === "image") {
+      if (
+        actual.tags !== null &&
+        (!Array.isArray(actual.tags) ||
+          actual.tags.some((tag) => typeof tag !== "string"))
+      )
+        throw new Error("Docker image tag inventory is incomplete");
+      attachments = containers
+        .filter((container) => container.image === locator.id)
+        .map((container) => container.id);
       const shared =
         (actual.tags ?? []).some((tag) => !locator.tags.includes(tag)) ||
-        containers.some(
-          (container) =>
-            container.image === locator.id &&
-            !selectedContainerIds.has(container.id),
-        );
+        attachments.some((id) => !selectedContainerIds.has(id));
       if (shared)
         return {
           state: "preserved",
           reason: "Image has a non-task tag or another container reference",
         };
     }
-    return entry.kind === "container"
-      ? { state: "present", running: actual.running ?? false }
-      : { state: "present" };
+    if (entry.kind === "container") {
+      if (snapshot && typeof actual.running !== "boolean")
+        throw new Error("Docker container running evidence is incomplete");
+      if (snapshot && !completeMounts(actual.mounts))
+        throw new Error("Docker container mount inventory is incomplete");
+      return {
+        state: "present",
+        running: actual.running ?? false,
+        ...(snapshot && {
+          volumes: [
+            ...new Set(
+              actual.mounts
+                .filter((mount) => mount.Type === "volume")
+                .map((mount) => mount.Name),
+            ),
+          ].sort(),
+          networks: containerNetworkEntries(actual.networks)
+            .map(([, network]) => network.NetworkID)
+            .sort(),
+        }),
+      };
+    }
+    return {
+      state: "present",
+      ...(snapshot && { attachments: attachments.sort() }),
+    };
   }
 
   async remove(entry) {

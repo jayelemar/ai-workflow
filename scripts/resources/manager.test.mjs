@@ -126,6 +126,9 @@ class FakeDocker extends DockerProvider {
       created: new Date().toISOString(),
       labels: clone(labels),
       mounts: [],
+      running: false,
+      networkMode: "default",
+      networks: {},
       binds: [],
       requestedMounts: [],
       declaredVolumes: {},
@@ -181,7 +184,11 @@ class FakeIOS {
       actual.locator.runtime !== entry.locator.runtime
     )
       throw new Error("Simulator identity changed");
-    return { state: "present", booted: actual.booted, dataBytes: null };
+    return {
+      state: "present",
+      booted: actual.booted,
+      dataBytes: actual.dataBytes ?? null,
+    };
   }
   async remove(entry) {
     this.devices.delete(entry.locator.udid);
@@ -510,6 +517,197 @@ const simulatorConfiguration = {
   deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
   runtime: "com.apple.CoreSimulator.SimRuntime.iOS-26-0",
 };
+
+test("confirmation tolerates Simulator estimates and preserves an active excluded plan", async (t) => {
+  const f = await fixture(t);
+  const excludedPlan = ".ai/plans/excluded-task.md";
+  await put(f.workspace, excludedPlan, "# Excluded disposable task\n");
+  const excluded = await initExecution({
+    workspace: f.workspace,
+    plan: excludedPlan,
+  });
+  const survivor = await allocate(f, "container", excluded);
+  const simulator = await f.manager.createSimulator(
+    f.context,
+    simulatorConfiguration,
+  );
+  await f.manager.release(f.context);
+
+  await assert.rejects(
+    f.manager.inventory(f.workspace, [f.plan, excludedPlan]),
+    /still active/,
+  );
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+  const original = clone(preview);
+  const excludedManifest = await readFile(artifact(excluded), "utf8");
+  f.ios.devices.get(simulator.udid).dataBytes = 1024;
+  assert.equal(
+    (await f.manager.inventory(f.workspace, [f.plan])).resources[0].dataBytes,
+    1024,
+  );
+  assert.equal((await f.manager.cleanup(preview, "CANCEL")).cancelled, true);
+  assert.ok(f.ios.devices.has(simulator.udid));
+  const result = await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
+  assert.deepEqual(preview, original);
+  assert.equal(result.removed.length, 1);
+  assert.equal(f.ios.devices.has(simulator.udid), false);
+  assert.equal(await readFile(artifact(excluded), "utf8"), excludedManifest);
+  assert.ok(
+    await f.docker.inspect("container", survivor.object.id, f.docker.provider),
+  );
+});
+
+test("confirmation identifies new allocations, resumed use and native state changes", async (t) => {
+  const f = await fixture(t);
+  const { object } = await allocate(f);
+  await f.manager.release(f.context);
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+
+  await f.manager.resumeExecution({
+    workspace: f.workspace,
+    plan: f.plan,
+    resume: f.context.executionId,
+  });
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    /sample-task\.md.*still active/,
+  );
+  await allocate(f, "network");
+  await f.manager.release(f.context);
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    /inventory changed.*sample-task\.md.*new resource allocation/,
+  );
+
+  const next = await f.manager.inventory(f.workspace, [f.plan]);
+  object.running = true;
+  await assert.rejects(
+    f.manager.cleanup(next, "PROCEED_CLEAN_UP"),
+    /inventory changed.*sample-task\.md.*container.*running state/,
+  );
+  assert.equal(f.docker.objects.size, 2);
+});
+
+test("confirmed historical absence counts toward completion without rewriting the record", async (t) => {
+  const f = await fixture(t);
+  const { entry, object } = await allocate(f, "network");
+  await f.manager.release(f.context);
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+  await f.manager.cleanup(preview, "PROCEED_CLEAN_UP");
+  const historicalPreview = await f.manager.inventory(f.workspace, [f.plan]);
+  const before = await lstat(artifact(f.context));
+  const result = await f.manager.cleanup(historicalPreview, "PROCEED_CLEAN_UP");
+  assert.deepEqual(result.removed, [entry.id]);
+  assert.equal((await lstat(artifact(f.context))).ino, before.ino);
+  f.docker.objects.set(`network:${object.id}`, object);
+  await assert.rejects(
+    f.manager.cleanup(historicalPreview, "PROCEED_CLEAN_UP"),
+    /reappeared/,
+  );
+  assert.ok(f.docker.objects.has(`network:${object.id}`));
+});
+
+test("confirmed cleanup rechecks historical names after earlier native removals", async (t) => {
+  const f = await fixture(t);
+  const historical = await allocate(f, "volume");
+  const container = await allocate(f);
+  const key = `volume:${historical.object.name}`;
+  f.docker.objects.delete(key);
+  await updateManifest(f.context, (manifest) => {
+    manifest.resources.find(({ id }) => id === historical.entry.id).state =
+      "removed";
+  });
+  await f.manager.release(f.context);
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+  const remove = f.docker.remove.bind(f.docker);
+  f.docker.remove = async (entry) => {
+    await remove(entry);
+    assert.equal(entry.id, container.entry.id);
+    f.docker.objects.set(key, historical.object);
+  };
+
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    (error) => {
+      assert.deepEqual(error.removed, [container.entry.id]);
+      return /reappeared/.test(error.message);
+    },
+  );
+  assert.ok(f.docker.objects.has(key));
+  assert.ok(
+    (await readManifest(f.context)).resources.every(
+      ({ state }) => state === "removed",
+    ),
+  );
+});
+
+test("a new excluded container attachment after the locked preview stops storage removal", async (t) => {
+  const f = await fixture(t);
+  const selected = await allocate(f);
+  const { object: volume } = await allocate(f, "volume");
+  const excludedPlan = ".ai/plans/excluded-task.md";
+  await put(f.workspace, excludedPlan, "# Excluded disposable task\n");
+  const excluded = await initExecution({
+    workspace: f.workspace,
+    plan: excludedPlan,
+  });
+  const survivor = await allocate(f, "container", excluded);
+  await f.manager.release(f.context);
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+
+  const remove = f.docker.remove.bind(f.docker);
+  f.docker.remove = async (entry) => {
+    await remove(entry);
+    if (entry.id === selected.entry.id)
+      survivor.object.mounts.push({ Type: "volume", Name: volume.name });
+  };
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    (error) => {
+      assert.deepEqual(error.removed, [selected.entry.id]);
+      return /volume is attached to another container/.test(error.message);
+    },
+  );
+  assert.ok(f.docker.objects.has(`volume:${volume.name}`));
+  assert.ok(f.docker.objects.has(`container:${survivor.object.id}`));
+  assert.equal(
+    (await readManifest(f.context)).resources.find(
+      ({ kind }) => kind === "volume",
+    ).state,
+    "present",
+  );
+});
+
+test("a stopped excluded container configured after the locked preview blocks network removal", async (t) => {
+  const f = await fixture(t);
+  const selected = await allocate(f);
+  const { object: network } = await allocate(f, "network");
+  const excludedPlan = ".ai/plans/excluded-task.md";
+  await put(f.workspace, excludedPlan, "# Excluded disposable task\n");
+  const excluded = await initExecution({
+    workspace: f.workspace,
+    plan: excludedPlan,
+  });
+  const survivor = await allocate(f, "container", excluded);
+  await f.manager.release(f.context);
+  const preview = await f.manager.inventory(f.workspace, [f.plan]);
+
+  const remove = f.docker.remove.bind(f.docker);
+  f.docker.remove = async (entry) => {
+    await remove(entry);
+    if (entry.id === selected.entry.id)
+      survivor.object.networkMode = network.name;
+  };
+  await assert.rejects(
+    f.manager.cleanup(preview, "PROCEED_CLEAN_UP"),
+    (error) => {
+      assert.deepEqual(error.removed, [selected.entry.id]);
+      return /network is used by another container/.test(error.message);
+    },
+  );
+  assert.ok(f.docker.objects.has(`network:${network.id}`));
+  assert.ok(f.docker.objects.has(`container:${survivor.object.id}`));
+});
 
 test("first Compose command refuses reconciled, released or changed-provider reservations", async (t) => {
   for (const build of [false, true]) {
@@ -1457,7 +1655,7 @@ test("uninitialized network capture refuses running, uncorroborated and foreign 
     { running: true, networkMode: network.object.id },
     { running: false, networkMode: "host" },
     { running: false, networkMode: "bridge" },
-    { networkMode: network.object.id },
+    { running: undefined, networkMode: network.object.id },
     {
       running: false,
       networkMode: network.object.id,

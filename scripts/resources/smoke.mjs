@@ -22,6 +22,7 @@ import {
   startDockerNetwork,
   trackedCompose,
 } from "./fixtures.mjs";
+import { validateTaskImage } from "./images.mjs";
 import { IOSProvider } from "./ios.mjs";
 import { AndroidProvider } from "./android.mjs";
 import { ResourceManager } from "./manager.mjs";
@@ -578,14 +579,13 @@ async function dockerSmoke(fixture, fixtureId) {
     );
   const trackedNetwork = (context) =>
     withContext(context, () => startDockerNetwork());
-  const fixtureContainer = async (args) => {
+  const fixtureContainer = async (args, { createOnly = false } = {}) => {
     // Negative controls are deliberately outside task ownership. Their own
     // creation labels and exact IDs are retained separately for safe teardown.
     const id = await docker.command(
       [
         "container",
-        "run",
-        "--detach",
+        ...(createOnly ? ["create"] : ["run", "--detach"]),
         ...labelArgs(smokeLabels),
         ...args,
         mailpit,
@@ -636,9 +636,10 @@ async function dockerSmoke(fixture, fixtureId) {
     await persistFixtureOnly();
   };
 
-  // Pull only the explicit public fixture images; no default/shared stack is used.
+  // Resolve only the explicit fixture images through the normal local-cache
+  // and exact-reference pull path.
   for (const image of [postgres, mailpit, seaweed])
-    await docker.command(["image", "pull", image], provider.endpoint);
+    await validateTaskImage({ manager, context: root, provider, image });
   const rootNetwork = await trackedNetwork(root);
   const worktreeNetwork = await trackedNetwork(worktree);
   assert.notEqual(rootNetwork.getId(), worktreeNetwork.getId());
@@ -789,8 +790,7 @@ async function dockerSmoke(fixture, fixtureId) {
     "--mount",
     `type=volume,source=${unrelatedVolume},target=/fixture`,
   ]);
-  for (const context of [root, worktree, excluded])
-    await manager.release(context);
+  for (const context of [root, worktree]) await manager.release(context);
   const initial = await readManifest(root);
   const databaseEntry = initial.resources.find(
     (entry) =>
@@ -823,7 +823,13 @@ async function dockerSmoke(fixture, fixtureId) {
           ),
       ),
   );
-  const excludedSnapshot = JSON.stringify(await readManifest(excluded));
+  const excludedManifest = await readManifest(excluded);
+  assert.ok(excludedManifest.executions.some(({ active }) => active));
+  const excludedSnapshot = JSON.stringify(excludedManifest);
+  await assert.rejects(
+    manager.inventory(workspace, [selectedPlan, excludedPlan]),
+    /excluded-task\.md.*still active/,
+  );
   const firstPreview = await selected();
   assert.equal((await manager.cleanup(firstPreview, "CANCEL")).cancelled, true);
   assert.deepEqual(await selected(), firstPreview);
@@ -853,6 +859,51 @@ async function dockerSmoke(fixture, fixtureId) {
   await assert.rejects(selected(), /another container/);
   await allPresent(await readManifest(root));
   await removeFixtureOnly(attachment);
+
+  const stopped = await fixtureContainer(["--network", rootNetwork.getId()]);
+  await docker.command(
+    ["container", "stop", "--time", "0", stopped.id],
+    provider.endpoint,
+  );
+  const stoppedBefore = await docker.inspect("container", stopped.id, provider);
+  assert.equal(stoppedBefore.running, false);
+  const stoppedNetwork = await docker.inspect(
+    "network",
+    rootNetwork.getId(),
+    provider,
+  );
+  const stoppedWithoutLiveEndpoint = !Object.hasOwn(
+    stoppedNetwork.containers ?? {},
+    stopped.id,
+  );
+  await assert.rejects(selected(), /network is used by another container/);
+  assert.ok(await docker.inspect("network", rootNetwork.getId(), provider));
+  assert.equal(
+    (await docker.inspect("container", stopped.id, provider)).created,
+    stopped.created,
+  );
+  await removeFixtureOnly(stopped);
+
+  // Docker can retain an ID-keyed secondary endpoint with no native endpoint
+  // ID until first start. Keep the primary network outside the selected scope.
+  const secondary = await fixtureContainer(
+    ["--network", excludedNetwork.getId(), "--network", rootNetwork.getId()],
+    { createOnly: true },
+  );
+  const configured = await docker.inspect("container", secondary.id, provider);
+  assert.equal(configured.running, false);
+  assert.notEqual(configured.networkMode, rootNetwork.getId());
+  const secondaryConfiguredById =
+    configured.networks?.[rootNetwork.getId()]?.NetworkID === "";
+  const secondaryWithoutLiveEndpoint = !Object.hasOwn(
+    (await docker.inspect("network", rootNetwork.getId(), provider))
+      .containers ?? {},
+    secondary.id,
+  );
+  assert.equal(secondaryWithoutLiveEndpoint, true);
+  await assert.rejects(selected(), /network is used by another container/);
+  assert.ok(await docker.inspect("network", rootNetwork.getId(), provider));
+  await removeFixtureOnly(secondary);
 
   const imageEntry = (await readManifest(root)).resources.find(
     (entry) => entry.kind === "image",
@@ -887,6 +938,18 @@ async function dockerSmoke(fixture, fixtureId) {
     },
   );
   assert.equal(injected, true);
+  await withSelectionResourceLocks(
+    workspace,
+    [selectedPlan],
+    () =>
+      assert.rejects(
+        manager.verifyFileCleanupUnlocked(sharedPreview, null),
+        /Complete confirmed resource cleanup/,
+      ),
+    { fileCleanup: true },
+  );
+  assert.ok(await stat(path.join(workspace, selectedPlan)));
+  assert.ok(await stat(path.join(fixture.worktreeRoot, "app")));
   assert.ok(
     await stat(
       path.join(workspace, ".ai/artifacts/selected-task/resources.json"),
@@ -903,7 +966,14 @@ async function dockerSmoke(fixture, fixtureId) {
   assert.equal(retry.preserved[0].entry.id, imageEntry.id);
   assert.ok(await docker.inspect("image", imageEntry.locator.id, provider));
   await docker.command(["image", "rm", sharedTag], provider.endpoint);
-  await manager.cleanup(await selected(), "PROCEED_CLEAN_UP");
+  const finalPreview = await selected();
+  const finalResult = await manager.cleanup(finalPreview, "PROCEED_CLEAN_UP");
+  await withSelectionResourceLocks(
+    workspace,
+    [selectedPlan],
+    () => manager.verifyFileCleanupUnlocked(finalPreview, finalResult),
+    { fileCleanup: true },
+  );
   const completed = await readManifest(root);
   assert.ok(completed.resources.every((entry) => entry.state === "removed"));
   for (const resource of (await selected()).resources)
@@ -925,6 +995,7 @@ async function dockerSmoke(fixture, fixtureId) {
     sharedImagesDuringRetry: retry.preserved.length,
   };
   // Only now remove the explicitly excluded and fixture-only survivors we created.
+  await manager.release(excluded);
   await manager.cleanup(
     await manager.inventory(workspace, [excludedPlan]),
     "PROCEED_CLEAN_UP",
@@ -941,6 +1012,9 @@ async function dockerSmoke(fixture, fixtureId) {
       id: entry.kind === "volume" ? entry.locator.name : entry.locator.id,
     })),
     preserved,
+    stoppedWithoutLiveEndpoint,
+    secondaryWithoutLiveEndpoint,
+    secondaryConfiguredById,
     checks: {
       rootWorktreeIsolation: true,
       automaticTracking: true,
@@ -951,8 +1025,12 @@ async function dockerSmoke(fixture, fixtureId) {
       cancel: true,
       stalePreview: true,
       attachmentBlock: true,
+      stoppedNetworkAttachmentBlock: true,
+      configuredSecondaryNetworkBlock: true,
       sharedImage: true,
       partialFailureRetry: true,
+      fileGateAfterRecovery: true,
+      excludedExecutionStayedActive: true,
       selectedAbsent: true,
       excludedUnrelatedPreserved: true,
       fixtureSurvivorsRemoved: true,

@@ -505,6 +505,7 @@ function dockerFixture({
   fail,
   inspectOutput,
   hiddenImages = false,
+  volumeResponse,
 } = {}) {
   const objects = {
     container: new Map(),
@@ -564,8 +565,19 @@ function dockerFixture({
     }
     assert.fail(`Unexpected Docker operation: ${args.join(" ")}`);
   };
+  const readVolumes = async () => {
+    const args = ["volume", "ls"];
+    calls.push(args);
+    if (fail?.(args)) throw new Error("private provider diagnostic");
+    return (
+      volumeResponse ?? {
+        Volumes: [...objects.volume.keys()].map((Name) => ({ Name })),
+        Warnings: null,
+      }
+    );
+  };
   return {
-    provider: new DockerProvider({ run, environment: {} }),
+    provider: new DockerProvider({ run, readVolumes, environment: {} }),
     objects,
     calls,
     mutations: () => calls.filter((args) => args[1] === "rm"),
@@ -600,10 +612,13 @@ test("Docker hidden intermediate or dangling images remain present until exact n
 function addDocker(fixture, entry, overrides = {}) {
   const object = {
     id: entry.locator.id,
-    name: entry.locator.name,
+    name: entry.locator.name ?? "task-network",
     created,
     labels: { ...expected },
     mounts: [],
+    running: false,
+    networkMode: "default",
+    networks: {},
     containers: {},
     image: ids.image,
     tags: ["task-image:task"],
@@ -615,6 +630,129 @@ function addDocker(fixture, entry, overrides = {}) {
   );
   return object;
 }
+
+test("Docker inventory reuses exact kind lists and corroborates live candidates", async () => {
+  const f = dockerFixture();
+  const volume = dockerEntry("volume");
+  const image = dockerEntry("image");
+  addDocker(f, volume);
+  addDocker(f, image);
+  addDocker(f, dockerEntry("container"));
+  const pass = f.provider.inventoryPass();
+  const snapshot = await pass.forProvider(dockerIdentity);
+  const selected = new Set([ids.container]);
+  for (const entry of [volume, image, dockerEntry("container")]) {
+    assert.equal(
+      (await f.provider.verify(entry, expected, selected, snapshot)).state,
+      "present",
+    );
+  }
+  assert.equal(
+    (
+      await f.provider.verify(
+        dockerEntry("volume", {
+          locator: { ...volume.locator, name: "historical-volume" },
+        }),
+        expected,
+        selected,
+        snapshot,
+      )
+    ).state,
+    "absent",
+  );
+  await pass.verifyIdentities();
+  for (const kind of ["container", "image", "volume"])
+    assert.equal(
+      f.calls.filter((args) => args[0] === kind && args[1] === "ls").length,
+      1,
+    );
+});
+
+test("Docker inventory refuses mismatched identities and partial attachment responses", async () => {
+  const malformed = dockerFixture({
+    inspectOutput: () => JSON.stringify({ id: ids.other }),
+  });
+  const entry = dockerEntry("container");
+  addDocker(malformed, entry);
+  await assert.rejects(
+    malformed.provider.verify(entry, expected),
+    /no absence/,
+  );
+
+  const incomplete = dockerFixture({
+    inspectOutput: (objects, kind) =>
+      kind === "container" ? "" : JSON.stringify(objects[0]),
+  });
+  const volume = dockerEntry("volume");
+  addDocker(incomplete, volume);
+  addDocker(incomplete, entry);
+  const snapshot = await incomplete.provider
+    .inventoryPass()
+    .forProvider(dockerIdentity);
+  await assert.rejects(
+    incomplete.provider.verify(volume, expected, new Set(), snapshot),
+    /attachment inventory is incomplete/,
+  );
+});
+
+test("Docker network inventory accepts full local and Swarm IDs in the same list", async () => {
+  const f = dockerFixture();
+  const entry = dockerEntry("network");
+  addDocker(f, entry);
+  f.objects.network.set("fsf1dmx3i9q75an49z36jycxd", {});
+  const snapshot = await f.provider.inventoryPass().forProvider(dockerIdentity);
+  assert.equal(
+    (await f.provider.verify(entry, expected, new Set(), snapshot)).state,
+    "present",
+  );
+});
+
+test("Docker confirmation refuses partial container running and network evidence", async () => {
+  const f = dockerFixture();
+  const entry = dockerEntry("container");
+  const container = addDocker(f, entry, { running: false, networks: {} });
+  const verify = async () => {
+    const snapshot = await f.provider
+      .inventoryPass()
+      .forProvider(dockerIdentity);
+    return f.provider.verify(entry, expected, new Set(), snapshot);
+  };
+  assert.deepEqual(await verify(), {
+    state: "present",
+    running: false,
+    volumes: [],
+    networks: [],
+  });
+  for (const field of ["running", "networks"]) {
+    const original = container[field];
+    delete container[field];
+    await assert.rejects(
+      verify(),
+      /container (running|network) evidence is incomplete/,
+    );
+    container[field] = original;
+  }
+  container.networks = { incomplete: {} };
+  await assert.rejects(verify(), /container network evidence is incomplete/);
+  container.networks = { stopped: { NetworkID: "" } };
+  assert.equal((await verify()).state, "present");
+});
+
+test("Docker inventory refuses a malformed list and daemon replacement during a pass", async () => {
+  const f = dockerFixture();
+  f.objects.network.set("unverified-id", {});
+  const pass = f.provider.inventoryPass();
+  const snapshot = await pass.forProvider(dockerIdentity);
+  await assert.rejects(
+    f.provider.verify(dockerEntry("network"), expected, new Set(), snapshot),
+    /inventory is incomplete/,
+  );
+  f.provider.identity = async () => ({
+    ...dockerIdentity,
+    daemonId: "replacement-daemon",
+  });
+  await assert.rejects(pass.verifyIdentities(), /identity changed/);
+});
 
 test("Docker pins a verified local endpoint and daemon identity", async () => {
   const fixture = dockerFixture();
@@ -810,13 +948,69 @@ test("Docker allows null optional mount declarations without weakening attachmen
   assert.deepEqual(actual.mounts, []);
 });
 
-test("Docker network attachment checks use the network's exact membership inventory", async () => {
+test("Docker network absence of live endpoints requires complete container configuration", async () => {
   const fixture = dockerFixture({ fail: (args) => args[0] === "container" });
   const entry = dockerEntry("network");
   addDocker(fixture, entry, { containers: {} });
-  assert.deepEqual(await fixture.provider.verify(entry, expected), {
-    state: "present",
+  await assert.rejects(fixture.provider.verify(entry, expected), /unverified/);
+});
+
+test("Docker protects networks configured on stopped containers without live endpoints", async () => {
+  for (const configuration of [
+    { networkMode: ids.network },
+    { networkMode: ids.network.slice(0, 5) },
+    { networkMode: "task-network" },
+    { networks: { "task-network": { NetworkID: "" } } },
+    { networks: { [ids.network]: { NetworkID: "" } } },
+    { networks: { [ids.network.slice(0, 5)]: { NetworkID: "" } } },
+    { networks: { other: { NetworkID: ids.network } } },
+    { networks: { other: { NetworkID: ids.network.slice(0, 8) } } },
+  ]) {
+    const fixture = dockerFixture();
+    const entry = dockerEntry("network");
+    addDocker(fixture, entry, { containers: {} });
+    addDocker(fixture, dockerEntry("container"), configuration);
+    const snapshot = await fixture.provider
+      .inventoryPass()
+      .forProvider(dockerIdentity);
+    await assert.rejects(
+      fixture.provider.verify(entry, expected, new Set(), snapshot),
+      /network is used by another container/,
+    );
+    assert.equal(
+      (
+        await fixture.provider.verify(
+          entry,
+          expected,
+          new Set([ids.container]),
+          snapshot,
+        )
+      ).state,
+      "present",
+    );
+  }
+});
+
+test("Docker volume inventory warnings prevent declaring an omitted volume absent", async () => {
+  const fixture = dockerFixture({
+    volumeResponse: {
+      Volumes: [{ Name: "another-volume" }],
+      Warnings: ["private volume driver warning"],
+    },
   });
+  const entry = dockerEntry("volume");
+  const snapshot = await fixture.provider
+    .inventoryPass()
+    .forProvider(dockerIdentity);
+  for (const evidence of [snapshot, undefined]) {
+    await assert.rejects(
+      fixture.provider.verify(entry, expected, new Set(), evidence),
+      (error) =>
+        /volume inventory is incomplete/.test(error.message) &&
+        !error.message.includes("private"),
+    );
+  }
+  assert.deepEqual(fixture.mutations(), []);
 });
 
 for (const kind of ["container", "volume", "network", "image"]) {
