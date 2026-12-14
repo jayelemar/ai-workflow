@@ -117,9 +117,10 @@ installation; implementation handles dependencies and application validation. Fi
 current Goal before starting another. Give each new outcome its own plan,
 restate still-applicable decisions, and reference that new plan explicitly.
 
-Before a main-checkout or worktree execution creates its first local Docker
-resource, dedicated iOS simulator, or dedicated Android emulator, follow
-[Task Resources](instructions/shared/task-resources.md). Initialize with the
+When the [validation environment rules](instructions/shared/testing.md#environment-requirements)
+allow a disposable Docker resource, dedicated iOS simulator, or dedicated
+Android emulator, follow [Task Resources](instructions/shared/task-resources.md).
+Before allocating the first resource, initialize with the
 original workspace/source plan and exact execution root, then pass its exact
 `TASK_RESOURCES_CONTEXT` JSON to fixtures and other child commands. Worktree
 setup carries the original source identity in its handoff. New worktree tasks

@@ -67,7 +67,8 @@ Pending.
 - For current-checkout execution, inspect and record only the dependencies the
   affected behavior uses, at their consuming configuration boundaries. Never
   print secrets, start services, allocate devices, modify shared data, adopt
-  existing resources, or initialize task resources while planning.
+  existing resources, or initialize task resources while planning. Select
+  validation under [Environment requirements](../../../../instructions/shared/testing.md#environment-requirements).
 - Use the same execution-environment structure for every project type. Ask a
   focused follow-up only when a required dependency, safe venue, or effective
   configuration remains ambiguous or unavailable.

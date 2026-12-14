@@ -57,6 +57,46 @@ test("saved plans offer the next command for their execution venue", async () =>
   assert.doesNotMatch(worktree, /^\/goal\b/m);
 });
 
+test("current-checkout validation stays with the existing development setup", async () => {
+  const [testing, devices, resources, plan] = await Promise.all([
+    read("instructions/shared/testing.md"),
+    read("instructions/mobile/virtual-devices.md"),
+    read("instructions/shared/task-resources.md"),
+    read(".agents/skills/create-plan/references/plan-template.md"),
+  ]);
+
+  assert.match(
+    testing,
+    /Use the current checkout for implementation and validation/,
+  );
+  assert.match(testing, /a required check as blocked if it needs isolation/);
+  assert.match(
+    testing,
+    /existing seed or fixture setup and verify sign-in with a synthetic test account/,
+  );
+  assert.match(
+    testing,
+    /`CREATE_SEEDED_TEST_DATABASE` or `SKIP_TEST_DATABASE` as a standalone reply/,
+  );
+  assert.match(
+    testing,
+    /explicitly authorizes isolation for that check, keep the\s+selected checkout/,
+  );
+  assert.match(
+    devices,
+    /current-checkout execution, including saved plans, use an existing/,
+  );
+  assert.match(devices, /In tracked worktree execution, use dedicated devices/);
+  assert.match(
+    resources,
+    /devices used in place stay outside the manifest and task cleanup/,
+  );
+  assert.match(
+    plan,
+    /instructions\/shared\/testing\.md#environment-requirements/,
+  );
+});
+
 test("brainstorm keeps recaps and follow-ups read-only and guards handoffs", async () => {
   const [skill, metadata, readme] = await Promise.all([
     read(".agents/skills/brainstorm/SKILL.md"),
