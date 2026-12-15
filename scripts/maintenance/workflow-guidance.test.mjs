@@ -649,7 +649,6 @@ test("canonical skills declare matching metadata and enable normal matching", as
     "manual-qa-checklist",
     "brainstorm",
     "teacher",
-    "record-demo",
   ]) {
     const skill = await read(`.agents/skills/${name}/SKILL.md`);
     const metadata = await read(`.agents/skills/${name}/agents/openai.yaml`);

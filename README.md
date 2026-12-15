@@ -164,7 +164,6 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md)       | Inventory and clean bulk-selected plans after confirmation   |
 | [Cleanup Sessions](.agents/skills/cleanup-sessions/SKILL.md)       | Permanently clean Codex sessions past a chosen age           |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
-| [Record Demo](.agents/skills/record-demo/SKILL.md)                 | Capture a focused demo on Android, iOS, or Edge              |
 | [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task with optional per-step edits by Codex  |
 
 Skills match ordinary requests and explicit `$skill-name` invocation. Local
@@ -173,19 +172,8 @@ and exact confirmation. `$cleanup-sessions` uses the supplied retention period
 or asks how many days to keep. It inventories every local Codex profile, excludes
 live sessions, and shows one summary with one exact confirmation for permanent
 deletion. If the inventory changes, it asks for fresh approval only when the
-refresh succeeds and finds eligible sessions. Read-only skill discovery,
-instruction management, and returning worktree docs remain [independent prompts](prompts/README.md).
-
-[Return Worktree Docs](prompts/return-worktree-docs.md) reviews task-owned
-documentation and instruction changes for return to the original workspace.
-Invoke it explicitly; every parent file change requires its own explanation and
-approval. Plans remain excluded. Setup, implementation completion, and cleanup
-do not invoke it automatically.
-
-```text
-Run `.ai/prompts/return-worktree-docs.md`.
-worktree: .worktrees/<task-name>
-```
+refresh succeeds and finds eligible sessions. Read-only skill discovery and
+instruction management are [independent prompts](prompts/README.md).
 
 ## Instructions and Repository Boundary
 

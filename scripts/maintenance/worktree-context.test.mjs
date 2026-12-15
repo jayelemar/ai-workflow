@@ -52,7 +52,6 @@ const managedSkills = [
   "manual-qa-checklist",
   "brainstorm",
   "teacher",
-  "record-demo",
 ];
 
 const run = (cwd, ...args) =>
