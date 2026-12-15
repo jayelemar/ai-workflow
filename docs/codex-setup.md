@@ -70,8 +70,9 @@ differing config stops all setup before writes for explicit resolution.
 ## Existing Installations and Skill Renames
 
 Run the setup command above to install the current skill links and retire
-previously generated links, including `show-plan-progress` and `worktree-cleanup`. Only untracked symlinks with the exact old generated relative
-target are removed, even if dangling after source renaming. Setup verifies new
+previously generated links, including `show-plan-progress`, `worktree-cleanup`,
+and `record-demo`. Only untracked symlinks with the exact old generated relative
+target are removed, even if the source has been removed. Setup verifies new
 outputs before removing old links. Custom entries, wrong links, tracked paths,
 and case aliases stop setup before writes; resolve them explicitly. Existing
 Git excludes remain intact, and only exact new excludes are appended.
@@ -244,9 +245,9 @@ After setup, verify in a fresh client:
 1. Inspect `/skills`, or read-only app-server `skills/list` with the project
    root in `cwds` and `forceReload: true`. Confirm `create-plan`,
    `worktree-setup`, `git-commit`, `pull-request`, `show-summary`, `cleanup-worktree`, `teacher`,
-   `cleanup-sessions`, `setup-local-codex`,
-   `manual-qa-checklist`, `brainstorm`, and `record-demo` are enabled and resolve to this
-   project's source. File inspection alone does not prove native discovery.
+   `cleanup-sessions`, `setup-local-codex`, `manual-qa-checklist`, and `brainstorm`
+   are enabled and resolve to this project's source. File inspection alone does
+   not prove native discovery.
 2. Ask for instruction sources; verify root-first routing. Plan creation loads
    `.ai/.agents/skills/create-plan/SKILL.md`; saved-plan execution follows
    `.ai/AGENTS.md` without invoking the planning skill.

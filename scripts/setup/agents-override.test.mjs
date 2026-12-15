@@ -72,7 +72,6 @@ const skillNames = [
   "manual-qa-checklist",
   "brainstorm",
   "teacher",
-  "record-demo",
 ];
 const legacySkillNames = [
   "ai-build",
@@ -83,6 +82,7 @@ const legacySkillNames = [
   "show-plan-progress",
   "worktree-cleanup",
   "session-prune",
+  "record-demo",
 ];
 const legacySkillPaths = legacySkillNames.map(
   (name) => `.agents/skills/${name}`,
@@ -327,7 +327,7 @@ const assertLegacyAbsent = async (fixture) => {
 
 // Real files and Git index entries exercise deletion safety at the public CLI
 // boundary. Snapshots make the before-writes guarantee visible to maintainers.
-test("fresh setup excludes only the renamed skills", async () => {
+test("fresh setup omits retired skill links and their Git excludes", async () => {
   await withFixture(async (fixture) => {
     const result = await invokeNode(fixture);
     assert.equal(result.exitCode, 0, result.stderr);

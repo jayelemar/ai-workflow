@@ -1,7 +1,6 @@
 # Utility Prompt Index
 
-These prompts are independent utilities, not workflow stages. Skill discovery,
-instruction management, and returning worktree docs require explicit invocation.
+Invoke the skill discovery and instruction management prompts explicitly.
 Local setup and selected worktree cleanup use the canonical skills linked below.
 Read `.ai/AGENTS.md` plus relevant routed instructions.
 
@@ -12,9 +11,6 @@ Read `.ai/AGENTS.md` plus relevant routed instructions.
   assess repository-relevant skills.
 - [Instructions management](manage-instructions.md): create,
   update, route, or retire instruction guidance.
-- [Return worktree docs](return-worktree-docs.md): explain task-owned
-  documentation, instruction, skill, and prompt changes and request separate approval for each
-  parent file change. Exclude plans; review starts only on explicit invocation.
 - [Cleanup worktree](../.agents/skills/cleanup-worktree/SKILL.md) (`$cleanup-worktree`): show a
   validated source plan names, then select `CLEAN_UP_ALL`,
   `CLEAN_UP_EXCEPT saved-outfit-details.md, platform-services-mobile.md`, or
@@ -24,13 +20,6 @@ Read `.ai/AGENTS.md` plus relevant routed instructions.
   and plans/evidence last. Preserve excluded plans/resources, source checkouts,
   and all branches. [Task Resources](../instructions/shared/task-resources.md)
   owns creation context and recovery requirements.
-
-Return docs from the original workspace:
-
-```text
-Run `.ai/prompts/return-worktree-docs.md`.
-worktree: .worktrees/<task-name>
-```
 
 [Brainstorm](../.agents/skills/brainstorm/SKILL.md) supports `$brainstorm` and
 brainstorming requests, remaining read-only until `CREATE_PLAN` or an eligible
