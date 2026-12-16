@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cleanup Storage"
+  short_description: "Audit and approve local storage cleanup"
+  default_prompt: "Use $cleanup-storage to audit local storage and show the recommended cleanup stages."

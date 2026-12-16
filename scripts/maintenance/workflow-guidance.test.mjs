@@ -645,6 +645,7 @@ test("canonical skills declare matching metadata and enable normal matching", as
     "show-summary",
     "cleanup-worktree",
     "cleanup-sessions",
+    "cleanup-storage",
     "setup-local-codex",
     "manual-qa-checklist",
     "brainstorm",

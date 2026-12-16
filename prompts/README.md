@@ -11,6 +11,7 @@ Read `.ai/AGENTS.md` plus relevant routed instructions.
   assess repository-relevant skills.
 - [Instructions management](manage-instructions.md): create,
   update, route, or retire instruction guidance.
+- [Cleanup storage](../.agents/skills/cleanup-storage/SKILL.md) (`$cleanup-storage`): audit local storage and review exact cleanup stages.
 - [Cleanup worktree](../.agents/skills/cleanup-worktree/SKILL.md) (`$cleanup-worktree`): show a
   validated source plan names, then select `CLEAN_UP_ALL`,
   `CLEAN_UP_EXCEPT saved-outfit-details.md, platform-services-mobile.md`, or

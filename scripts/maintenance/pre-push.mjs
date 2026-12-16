@@ -63,6 +63,12 @@ export function selectTests(paths) {
       file === "docs/codex-setup.md"
     ) {
       selected.add(setupTests);
+    } else if (
+      file === "scripts/maintenance/cleanup-storage.py" ||
+      file.startsWith("scripts/maintenance/storage/") ||
+      file.startsWith(".agents/skills/cleanup-storage/")
+    ) {
+      selected.add("scripts/maintenance/cleanup-storage.test.mjs");
     } else if (file === "scripts/maintenance/cleanup-local.mjs") {
       selected.add("scripts/maintenance/cleanup-local.test.mjs");
     } else if (

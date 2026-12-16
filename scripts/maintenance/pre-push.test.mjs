@@ -61,6 +61,18 @@ test("executable instructions and production scripts select their regression sui
     ],
     ["docs/codex-setup.md", "scripts/setup/agents-override.test.mjs"],
     [
+      "scripts/maintenance/cleanup-storage.py",
+      "scripts/maintenance/cleanup-storage.test.mjs",
+    ],
+    [
+      "scripts/maintenance/storage/files.py",
+      "scripts/maintenance/cleanup-storage.test.mjs",
+    ],
+    [
+      ".agents/skills/cleanup-storage/SKILL.md",
+      "scripts/maintenance/cleanup-storage.test.mjs",
+    ],
+    [
       "scripts/maintenance/cleanup-local.mjs",
       "scripts/maintenance/cleanup-local.test.mjs",
     ],
