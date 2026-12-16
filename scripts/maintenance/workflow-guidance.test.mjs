@@ -601,19 +601,21 @@ test("session cleanup asks once per eligible preview and requires fresh approval
 });
 
 test("role guidance has one canonical owner with supported runtime settings", async () => {
-  const [agents, setup] = await Promise.all([
+  const [agents, setup, dispatch] = await Promise.all([
     read("AGENTS.md"),
     read("docs/codex-setup.md"),
+    read("docs/subagent-dispatch.md"),
   ]);
   assert.match(
     agents,
-    /Before delegating[\s\S]*?\[Subagent Roles and Dispatch\]\(docs\/codex-setup\.md#subagent-roles-and-dispatch\)/,
+    /Before delegating[\s\S]*?\[Subagent Roles and Dispatch\]\(docs\/subagent-dispatch\.md#subagent-roles-and-dispatch\)/,
   );
   assert.doesNotMatch(agents, /fork_turns|<role>_<model_family>/);
-  const dispatch = setup
-    .split("\n## Subagent Roles and Dispatch\n")[1]
-    ?.split("\n## ")[0];
-  assert.ok(dispatch, "The setup guide contains the linked dispatch section");
+  assert.doesNotMatch(
+    setup,
+    /subagent-dispatch\.md|fork_turns|<role>_<model_family>/,
+  );
+  assert.match(dispatch, /^# Subagent Roles and Dispatch$/m);
   assert.match(dispatch, /\| `scout`\s+\| `gpt-6-luna`\s+\| `high`\s+\|/);
   assert.match(dispatch, /\| `builder`\s+\| `gpt-6\.2-sol`\s+\| `medium`\s+\|/);
   assert.match(dispatch, /\| `reviewer`\s+\| `gpt-6\.2-sol`\s+\| `xhigh`\s+\|/);

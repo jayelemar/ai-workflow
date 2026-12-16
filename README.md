@@ -17,7 +17,8 @@ and execution skills, independent utilities, and self-contained health checks.
    `.ai/.agents/skills/setup-local-codex/SKILL.md` directly. If local instructions
    are missing, the skill bootstraps them with one creation approval and continues
    setup in the same session. Read the [Codex setup guide](docs/codex-setup.md)
-   before setup for requirements and conflict recovery.
+   before setup. If setup or dependency installation fails, follow
+   [Codex Setup Recovery](docs/codex-setup-recovery.md).
 3. Confirm the root has `AGENTS.override.md`, `.agents/skills/`, and
    `.codex/config.toml`. Setup preserves an existing root `AGENTS.md`. Restart
    Codex from the trusted project root and verify instruction routing and skill

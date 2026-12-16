@@ -36,6 +36,7 @@ test("ordinary skill and documentation edits avoid expensive Git fixtures", () =
     "README.md",
     "AGENTS.md",
     "docs/notes.md",
+    "docs/subagent-dispatch.md",
     "prompts/manage-instructions.md",
     "instructions/mobile/ui.md",
     ".agents/skills/brainstorm/SKILL.md",
@@ -60,6 +61,7 @@ test("executable instructions and production scripts select their regression sui
       "scripts/setup/agents-override.test.mjs",
     ],
     ["docs/codex-setup.md", "scripts/setup/agents-override.test.mjs"],
+    ["docs/codex-setup-recovery.md", "scripts/setup/agents-override.test.mjs"],
     [
       "scripts/maintenance/cleanup-storage.py",
       "scripts/maintenance/cleanup-storage.test.mjs",

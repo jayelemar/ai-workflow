@@ -60,7 +60,8 @@ export function selectTests(paths) {
       selected.add(contextTests);
     } else if (
       file === "scripts/setup/agents-override.mjs" ||
-      file === "docs/codex-setup.md"
+      file === "docs/codex-setup.md" ||
+      file === "docs/codex-setup-recovery.md"
     ) {
       selected.add(setupTests);
     } else if (
