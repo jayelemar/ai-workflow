@@ -51,6 +51,7 @@ state, and installs these project-local outputs:
 | `.agents/skills/show-summary`        | Relative link to `../../.ai/.agents/skills/show-summary`                                                                         |
 | `.agents/skills/manual-qa-checklist` | Relative link to `../../.ai/.agents/skills/manual-qa-checklist`                                                                  |
 | `.agents/skills/cleanup-worktree`    | Relative link to `../../.ai/.agents/skills/cleanup-worktree`                                                                     |
+| `.agents/skills/cleanup-storage`     | Relative link to `../../.ai/.agents/skills/cleanup-storage`                                                                      |
 | `.agents/skills/cleanup-sessions`    | Relative link to `../../.ai/.agents/skills/cleanup-sessions`                                                                     |
 | `.agents/skills/teacher`             | Relative link to `../../.ai/.agents/skills/teacher`                                                                              |
 | `.agents/skills/setup-local-codex`   | Relative link to `../../.ai/.agents/skills/setup-local-codex`                                                                    |
@@ -245,7 +246,7 @@ After setup, verify in a fresh client:
 1. Inspect `/skills`, or read-only app-server `skills/list` with the project
    root in `cwds` and `forceReload: true`. Confirm `create-plan`,
    `worktree-setup`, `git-commit`, `pull-request`, `show-summary`, `cleanup-worktree`, `teacher`,
-   `cleanup-sessions`, `setup-local-codex`, `manual-qa-checklist`, and `brainstorm`
+   `cleanup-sessions`, `cleanup-storage`, `setup-local-codex`, `manual-qa-checklist`, and `brainstorm`
    are enabled and resolve to this project's source. File inspection alone does
    not prove native discovery.
 2. Ask for instruction sources; verify root-first routing. Plan creation loads

@@ -95,6 +95,8 @@ $cleanup-worktree
 
 $cleanup-sessions
 
+$cleanup-storage
+
 $manual-qa-checklist
 
 $teacher
@@ -162,6 +164,7 @@ under [Task Resources](instructions/shared/task-resources.md).
 | [Show Summary](.agents/skills/show-summary/SKILL.md)               | Show a short, nontechnical summary in chat                   |
 | [Setup Local Codex](.agents/skills/setup-local-codex/SKILL.md)     | Bootstrap instructions and install project-local Codex setup |
 | [Cleanup Worktree](.agents/skills/cleanup-worktree/SKILL.md)       | Inventory and clean bulk-selected plans after confirmation   |
+| [Cleanup Storage](.agents/skills/cleanup-storage/SKILL.md)         | Audit and approve local storage cleanup                      |
 | [Cleanup Sessions](.agents/skills/cleanup-sessions/SKILL.md)       | Permanently clean Codex sessions past a chosen age           |
 | [Manual QA Checklist](.agents/skills/manual-qa-checklist/SKILL.md) | Show numbered manual test steps and expected results         |
 | [Teacher](.agents/skills/teacher/SKILL.md)                         | Teach the active task with optional per-step edits by Codex  |
@@ -228,6 +231,20 @@ preview that identifies what changed. Size estimates may vary. After confirmatio
 and plans/evidence last. Source checkouts, branches, runtimes, and shared/base
 images survive. Failure or unexpected sharing keeps the plan and artifact for
 recovery; see [Task Resources](instructions/shared/task-resources.md#recovery).
+
+### Storage cleanup verification map
+
+Run [Cleanup Storage](.agents/skills/cleanup-storage/SKILL.md) on macOS with
+RTK and Python 3. It measures the APFS Data container and guides separately
+confirmed cleanup of eligible generated files, download caches and virtual
+devices. Docker inventory is report-only.
+
+| State              | Expected outcome                                                                                     | Verification                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Audit and rank     | APFS baseline, allocated sizes, ranked eligible entries and separate report-only estimates           | Compare diskutil, native SDK managers, simctl and local Buildx. Review unavailable providers and suppressed private output.              |
+| Select and decide  | Current preview required for one exact confirmation. Skip and cancel preserve targets.               | Pinned `test:focused` runs the storage session and approval coverage.                                                                    |
+| Remove and verify  | Exact target absent, neighbors preserved, APFS delta measured. A failure clears the remaining queue. | Pinned `test:focused` runs temporary-filesystem checks. Use separately approved disposable Android and iOS fixtures for native evidence. |
+| Ambiguous provider | Missing dependencies, ownership, idle state or selector evidence blocks removal.                     | Pinned `test:focused` runs provider guard coverage. Verify installed tools and effective provider roots before native checks.            |
 
 ### Task resource verification map
 

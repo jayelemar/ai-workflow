@@ -28,6 +28,7 @@ const SKILL_NAMES = [
   "show-summary",
   "cleanup-worktree",
   "cleanup-sessions",
+  "cleanup-storage",
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",

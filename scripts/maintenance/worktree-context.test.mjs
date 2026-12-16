@@ -48,6 +48,7 @@ const managedSkills = [
   "pull-request",
   "show-summary",
   "cleanup-worktree",
+  "cleanup-storage",
   "setup-local-codex",
   "manual-qa-checklist",
   "brainstorm",
