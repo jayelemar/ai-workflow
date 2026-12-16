@@ -103,94 +103,14 @@ automatically rewritten. Accepted overrides and exact excludes remain unchanged.
 
 ## Conflicts and Recovery
 
-Whole-operation preflight validates sources, outputs, ancestors, routing, and
-excludes before managed writes. Stop and resolve the reported condition without
-discarding root/custom guidance; never force, merge, or overwrite automatically.
-Do not broaden ignores or bypass preflight.
+The setup utility validates sources, outputs, ancestors, routing, and excludes
+before any managed writes. Stop when preflight reports a conflict. Preserve
+root and custom guidance and valid outputs. Do not force, merge, or overwrite
+automatically, broaden ignores, or bypass preflight.
 
-- Reject tracked managed outputs, tracked overrides, symlink/non-regular
-  instruction targets, defined legacy Codex conflicts, missing sources, unsafe
-  ancestors, and conflicting files, directories, dangling or wrong links. Only
-  links to the exact expected local source are reusable.
-- Check tracked managed paths case-insensitively on every filesystem, including
-  tracked aliases and contents deleted locally. A matching target does not make
-  a tracked alias reusable. Existing outputs and ancestors must have directory
-  listings' exact canonical spelling. Preserve case aliases for resolution;
-  never broaden excludes or change `core.ignorecase` to hide them.
-- Reject tracked files or submodules at `.agents`, `.agents/skills`, or `.codex`,
-  including uninitialized submodules and entries deleted locally. Output
-  ancestors must belong to the parent's canonical Git-directory identity and
-  contain no nested Git metadata; reported worktree root alone is insufficient.
-  Preserve unrelated skill repositories.
-- Reject project roots and output containers inside private or shared common
-  Git metadata, including separately configured Git directories. Ordinary
-  linked worktrees outside metadata are supported.
-- Unexpected write failures must report partial writes. Preserve unrelated
-  content, resolve the reported conflict, and retry; non-zero exit is no success.
-
-Report actual command output and exit status. Never claim success after a
-non-zero result.
-
-Without a Git parent, setup installs and verifies the same outputs while skipping
-parent tracking and exclude operations. The setup source still uses an
-independent `.ai` Git repository. Existing output containers
-must remain real directories without nested Git metadata. Broken Git metadata,
-Git metadata directories, and a parent inside another worktree still stop setup
-before writes. Run setup at the coordination root, not in a child application
-repository.
-
-### Sandbox Permission and Network Failures
-
-Use this recovery when setup or dependency installation reports:
-
-| Signal                                                                  | What to check                                                                                                |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `EPERM: operation not permitted` while creating `.agents` or `.codex`   | The active Codex permission profile may protect these paths even when the workspace is writable.             |
-| `ENOTFOUND` for `registry.npmjs.org` or package fetch failures          | Check command network access and host DNS/connectivity; this error alone does not establish a sandbox cause. |
-| An escalation request is rejected because `sandbox_approval` is `false` | The active approval policy disables sandbox approval requests before a reviewer can evaluate the command.    |
-| `ERR_MODULE_NOT_FOUND` for a workflow dependency such as `smol-toml`    | Dependency installation did not finish; restore dependency access before running health checks.              |
-
-The operator controls session permissions; editing the setup skill or generated
-project config cannot grant permissions to the running task. For the protected
-path behavior, see [Codex approvals and security](https://learn.chatgpt.com/docs/agent-approvals-security).
-
-1. Preserve the existing bootstrap files and every partial write reported by
-   setup. For example, `AGENTS.override.md` may already exist when creating
-   `.agents` fails. Do not delete valid outputs or manually create replacement
-   links; the utility reuses valid outputs on retry.
-2. Allow the specific blocked operations through the client's permission controls.
-   For an interactive CLI session, start from the containing project root:
-
-   ```bash
-   rtk proxy codex --sandbox workspace-write --ask-for-approval on-request -c 'approvals_reviewer="user"'
-   ```
-
-   Ask that session to finish `$setup-local-codex` and approve the dependency
-   installation and protected-directory writes when requested. Before skill
-   discovery works, give it `.ai/.agents/skills/setup-local-codex/SKILL.md`
-   directly. If approvals are unavailable, run the documented commands in an
-   operator terminal. An operator may also temporarily select Full Access for
-   this setup in a trusted project, then restore the usual permissions afterward.
-   Managed restrictions require the administrator's approval; a chat message
-   does not override them.
-
-3. Follow [the dependency installation procedure](../README.md#checks), then
-   rerun the command in [Run Setup](#run-setup). If package requests also fail
-   in the operator terminal, resolve host DNS, proxy, or registry connectivity
-   before retrying. Keep dependency build-script policy intact; an ignored
-   `esbuild` script is intentional under the documented workflow policy. Report
-   any non-zero installation result separately from subsequent setup results.
-4. Confirm setup exits 0 with `Local AGENTS override setup verified.`, then run:
-
-   ```bash
-   rtk proxy fnm exec --using=22.23.1 -- corepack pnpm@11.28.11 --dir .ai health
-   ```
-
-   Expect exit 0 and `PASS .ai health check`. In an unversioned parent,
-   `Git excludes: skipped (parent workspace is not a Git repository)` and
-   `SKIP parent .ai index isolation: not applicable` are expected. Finally follow
-   [Verify Setup](#verify-setup) in a fresh client to establish native discovery
-   and instruction routing.
+Report the command output, exit status, and any partial writes the utility
+identifies. Setup succeeds only on exit 0. If setup or dependency installation
+fails, follow [Codex Setup Recovery](codex-setup-recovery.md) before retrying.
 
 ## Runtime Configuration
 
@@ -200,44 +120,6 @@ the containing workspace. Worktree setup copies it to the task root where the
 application does not already track a config. Restart Codex from the trusted
 project root. Higher-priority runtime settings and managed policy still apply.
 See [project configuration](https://learn.chatgpt.com/docs/config-file/config-advanced).
-
-## Subagent Roles and Dispatch
-
-Use subagents for bounded research or implementation when delegation materially
-helps, and for required independent review. Keep small tasks in the parent.
-Use these defaults unless the user explicitly requests another runtime.
-
-| Role       | Model         | Reasoning effort | Assignment                         |
-| ---------- | ------------- | ---------------- | ---------------------------------- |
-| `scout`    | `gpt-6-luna`  | `high`           | Read-only exploration and research |
-| `builder`  | `gpt-6.2-sol` | `medium`         | Implementation and focused fixes   |
-| `reviewer` | `gpt-6.2-sol` | `xhigh`          | Read-only independent review       |
-
-- Select `high` for the builder when the assignment includes finding an unclear
-  root cause or resolving conflicting behavior across components. If a Medium
-  builder uncovers a deeper issue that needs High, start a fresh builder with
-  the relevant findings and explicit ownership of the remaining work.
-- Inspect the exposed `spawn_agent` schema before spawning. Pass the full
-  `model` and selected `reasoning_effort` explicitly for each role. The audited
-  runtime requires `fork_turns: "none"` to override the model or effort.
-  `"all"` inherits the parent's runtime. Use the fork modes supported by the
-  current client and leave numeric fork depth unspecified.
-- With no inherited history, give the agent the repository, relevant instruction
-  paths, bounded assignment, expected result, and exclusive write ownership.
-  Specify no edits for research or review assignments.
-- Set `task_name` to `<role>_<model_family>_<reasoning_effort>_<purpose>`.
-  Derive `model_family` from the model ID's last hyphen-delimited component and
-  use a short lowercase snake-case purpose. Use the actual model and effort in
-  the name, including user overrides. Examples include `scout_luna_high_auth_map`,
-  `builder_sol_medium_form_fix`, `builder_sol_high_sync_investigation`, and
-  `reviewer_sol_xhigh_auth_review`.
-- Include the task name, full model ID, and effort in the spawn message along
-  with the assignment and write ownership. Reuse a scout or builder only for the
-  same bounded assignment and file ownership. Use a fresh name when the work or
-  runtime changes. Use a fresh reviewer when the review scope materially changes.
-- If the requested model, effort, or spawn override is unavailable, stop that
-  delegation and report the limitation. Do not silently substitute or inherit
-  another runtime, mislabel it, or claim verification in an untested client.
 
 ## Verify Setup
 
@@ -254,10 +136,6 @@ After setup, verify in a fresh client:
    `.ai/AGENTS.md` without invoking the planning skill.
 3. Prepared worktrees must recreate links against their own independent `.ai`
    copy in both layouts, never the source workspace.
-4. For delegation, follow [Subagent Roles and Dispatch](#subagent-roles-and-dispatch).
-   Compare accepted spawn arguments with the role/name/model/effort and record
-   only exposed runtime metadata. Requested settings alone do not independently
-   prove the execution model or support in another client.
 
 Native discovery and configuration references:
 [skills](https://learn.chatgpt.com/docs/build-skills),

@@ -77,7 +77,7 @@ implement a plan. Saved-plan execution does not require invoking `create-plan`.
 
 Keep small tasks in the parent. Before delegating bounded work or required
 independent review, follow
-[Subagent Roles and Dispatch](docs/codex-setup.md#subagent-roles-and-dispatch).
+[Subagent Roles and Dispatch](docs/subagent-dispatch.md#subagent-roles-and-dispatch).
 
 ## Action Boundaries
 

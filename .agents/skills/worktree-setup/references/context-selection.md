@@ -66,8 +66,8 @@ required context conflicts with an exclusion. A broader snapshot requires
 explicit named scope and never implicitly authorizes credential copying.
 
 Require readable regular `AGENTS.override.md`, `.ai/AGENTS.md`, and the index.
-Require the exact active routing block documented in `docs/codex-setup.md`
-inside `.ai`, including the conditional root route, exactly once. Verify its
+Require the exact active [custom instruction routing block](../../../../docs/codex-setup.md#custom-instruction-routing),
+including the conditional root route, exactly once. Verify its
 explicit routing order, including existing root guidance. Preserve an accepted
 custom override byte-for-byte. If routing is absent or
 ambiguous, stop with the existing `setup:codex` command and its actionable
