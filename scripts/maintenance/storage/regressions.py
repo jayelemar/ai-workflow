@@ -392,8 +392,11 @@ class FilesTests(unittest.TestCase):
         replacement = command("git", "-C", repo, "-c", "user.name=Fixture",
                               "-c", "user.email=fixture@example.invalid", "commit-tree",
                               tree, "-m", "replacement").decode().strip()
-        command("git", "-C", repo, "replace", "HEAD", replacement)
-        self.assertEqual(command("git", "-C", repo, "ls-tree", "-r", "HEAD"), b"")
+        # The hook disables replacement refs. Enable them only for the fixture's control probe.
+        replacement_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        replacement_git = ("git", "-C", repo, "-c", "core.useReplaceRefs=true")
+        command(*replacement_git, "replace", "HEAD", replacement, env=replacement_env)
+        self.assertEqual(command(*replacement_git, "ls-tree", "-r", "HEAD", env=replacement_env), b"")
         self.assertTrue(files.git_protected(repo / "build"))
 
     def test_generated_directory_can_be_committed_by_an_enclosing_repository(self):
