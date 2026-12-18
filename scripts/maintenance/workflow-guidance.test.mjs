@@ -616,8 +616,8 @@ test("role guidance has one canonical owner with supported runtime settings", as
     /subagent-dispatch\.md|fork_turns|<role>_<model_family>/,
   );
   assert.match(dispatch, /^# Subagent Roles and Dispatch$/m);
-  assert.match(dispatch, /\| `scout`\s+\| `gpt-6-luna`\s+\| `high`\s+\|/);
-  assert.match(dispatch, /\| `builder`\s+\| `gpt-6\.2-sol`\s+\| `medium`\s+\|/);
+  assert.match(dispatch, /\| `scout`\s+\| `gpt-6-luna`\s+\| `medium`\s+\|/);
+  assert.match(dispatch, /\| `builder`\s+\| `gpt-6-luna`\s+\| `high`\s+\|/);
   assert.match(dispatch, /\| `reviewer`\s+\| `gpt-6\.2-sol`\s+\| `xhigh`\s+\|/);
   assert.match(
     dispatch,
