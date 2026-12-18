@@ -6,8 +6,8 @@ Use these defaults unless the user explicitly requests another runtime.
 
 | Role       | Model         | Reasoning effort | Assignment                         |
 | ---------- | ------------- | ---------------- | ---------------------------------- |
-| `scout`    | `gpt-6-luna`  | `high`           | Read-only exploration and research |
-| `builder`  | `gpt-6.2-sol` | `medium`         | Implementation and focused fixes   |
+| `scout`    | `gpt-6-luna`  | `medium`         | Read-only exploration and research |
+| `builder`  | `gpt-6-luna`  | `high`           | Implementation and focused fixes   |
 | `reviewer` | `gpt-6.2-sol` | `xhigh`          | Read-only independent review       |
 
 - Select `high` for the builder when the assignment includes finding an unclear
